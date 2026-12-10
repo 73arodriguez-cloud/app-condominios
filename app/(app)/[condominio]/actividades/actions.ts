@@ -6,7 +6,8 @@ import { permisoAccion, type PermisoAccion } from "@/lib/auth/permiso-accion";
 import type { Rol } from "@/lib/auth/roles";
 import { mesAdmiteActividades, veDineroDeActividad } from "@/lib/actividades/reglas";
 import { createClient } from "@/lib/supabase/server";
-import { mensajeErrorArchivo, mensajeErrorBase, MENSAJE_SIN_SENAL } from "@/lib/supabase/errores";
+import { mensajeErrorBase, MENSAJE_SIN_SENAL } from "@/lib/supabase/errores";
+import { quitarArchivosSinRomper } from "@/lib/supabase/quitar-archivos";
 import {
   erroresDeCampos,
   esquemaActividad,
@@ -304,7 +305,7 @@ export async function guardarFinanzas(
   }
 }
 
-/** Borra primero las fotos del bucket y después la actividad (las filas de evidencias caen en cascada). */
+/** Borra primero la actividad (las filas de evidencias caen en cascada) y después, si se puede, sus fotos. */
 export async function eliminarActividad(
   condominioId: string,
   actividadId: string,
@@ -324,8 +325,8 @@ export async function eliminarActividad(
       };
     }
 
-    // Antes de tocar Storage: la base confirma que el borrado sí procede
-    // (dueño, estado del mes y que no esté ligada a dinero). Así no se pierden fotos.
+    // La base confirma que el borrado sí procede (dueño, estado del mes y que
+    // no esté ligada a dinero) para dar un mensaje claro antes de intentarlo.
     const { data: sePuede, error: errorRpc } = await supabase.rpc("puede_borrar_actividad", {
       p_actividad: actividadId,
     });
@@ -345,20 +346,25 @@ export async function eliminarActividad(
       .eq("condominio_id", condominioId);
     if (errorEv) return { ok: false, error: mensajeErrorBase(errorEv, MENSAJE_SIN_SENAL) };
 
+    // Rutas ANTES de borrar: después las filas de `evidencias` ya no existen.
     const rutas = (evidencias ?? []).map((e) => e.storage_path);
-    if (rutas.length > 0) {
-      const { error: errorArchivos } = await supabase.storage.from("evidencias").remove(rutas);
-      if (errorArchivos) {
-        return { ok: false, error: mensajeErrorArchivo(errorArchivos, "No pudimos borrar las fotos. Inténtalo de nuevo.") };
-      }
-    }
 
+    // Primero la fila (las evidencias caen en cascada); las fotos, solo si eso
+    // salió bien. Una foto huérfana es inofensiva; una actividad que siguió
+    // existiendo sin sus fotos perdería evidencia.
     const { error: errorBorrar } = await supabase
       .from("actividades")
       .delete()
       .eq("id", actividadId)
       .eq("condominio_id", condominioId);
     if (errorBorrar) return { ok: false, error: mensajeErrorBase(errorBorrar, "No pudimos borrar la actividad.") };
+
+    // OJO: la política `evidencias_borrar` de Storage usa
+    // puede_editar_actividad(), que exige que la actividad AÚN exista. Con el
+    // cliente del usuario este borrado normalmente no procede y las fotos
+    // quedan huérfanas (privadas, nada las muestra). No rompe la acción; solo
+    // se registra en el log para limpiarlas después.
+    await quitarArchivosSinRomper(supabase, "evidencias", rutas, `actividad ${actividadId}`);
 
     refrescar(condominioId);
     return { ok: true, datos: { periodoId: actual.actividad.periodo_id } };
@@ -420,7 +426,7 @@ export async function registrarEvidencia(
   }
 }
 
-/** Borra la foto del bucket y después su fila. */
+/** Borra la fila de la foto y después su archivo del bucket. */
 export async function eliminarEvidencia(condominioId: string, evidenciaId: string): Promise<Resultado> {
   const permiso = await permisoAccion(condominioId, ROLES_BITACORA);
   if (!permiso.ok) return permiso;
@@ -440,16 +446,16 @@ export async function eliminarEvidencia(condominioId: string, evidenciaId: strin
     const actual = await actividadGestionable(supabase, condominioId, ev.actividad_id, permiso);
     if (!actual.ok) return actual;
 
-    const { error: errorArchivo } = await supabase.storage.from("evidencias").remove([ev.storage_path]);
-    if (errorArchivo) {
-      return { ok: false, error: mensajeErrorArchivo(errorArchivo, "No pudimos borrar la foto. Inténtalo de nuevo.") };
-    }
+    // Primero la fila; el archivo, solo si eso salió bien. La actividad sigue
+    // existiendo, así que la política de Storage sí permite el borrado.
     const { error: errorBorrar } = await supabase
       .from("evidencias")
       .delete()
       .eq("id", evidenciaId)
       .eq("condominio_id", condominioId);
     if (errorBorrar) return { ok: false, error: mensajeErrorBase(errorBorrar, "No pudimos quitar la foto.") };
+
+    await quitarArchivosSinRomper(supabase, "evidencias", [ev.storage_path], `evidencia ${evidenciaId}`);
 
     refrescar(condominioId);
     return { ok: true };

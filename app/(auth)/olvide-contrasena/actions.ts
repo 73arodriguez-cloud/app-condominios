@@ -1,8 +1,8 @@
 "use server";
 
-import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseConfigurado } from "@/lib/supabase/config";
+import { urlSitio } from "@/lib/url-sitio";
 import {
   erroresDeContrasena,
   esquemaOlvideContrasena,
@@ -12,16 +12,6 @@ import {
 /** Mensaje neutro: no revela si el correo tiene cuenta. */
 const AVISO =
   "Si ese correo tiene cuenta, en unos minutos te llegará un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.";
-
-async function origenDeLaApp(): Promise<string | null> {
-  const h = await headers();
-  const origen = h.get("origin");
-  if (origen && /^https?:\/\/[^/]+$/.test(origen)) return origen;
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  if (!host) return null;
-  const protocolo = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${protocolo}://${host}`;
-}
 
 export async function pedirEnlaceContrasena(
   _anterior: EstadoContrasena,
@@ -37,7 +27,7 @@ export async function pedirEnlaceContrasena(
 
   try {
     const supabase = await createClient();
-    const origen = await origenDeLaApp();
+    const origen = urlSitio();
     const { error } = await supabase.auth.resetPasswordForEmail(validado.data.correo, {
       redirectTo: origen ? `${origen}/auth/confirm` : undefined,
     });

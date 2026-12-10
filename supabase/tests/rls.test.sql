@@ -17,7 +17,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(99);
+select plan(107);
 
 -- -----------------------------------------------------------------------------
 -- Preparación (como postgres, sin sesión de usuario = "servidor")
@@ -99,6 +99,43 @@ insert into public.actividades_finanzas (actividad_id, condominio_id, monto_info
   ('d0000000-0000-4000-8000-000000000003', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 798.00, 'c0000000-0000-4000-8000-0000000000a1'),
   ('d0000000-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 150.00, null);
 
+-- Vínculo actividad <-> movimiento: mismo mes y condominio (hint movimiento_otro_mes).
+-- Se prueba aquí, antes de cerrar septiembre, para que el candado de mes no se adelante.
+select throws_like(
+  $$update public.actividades_finanzas set movimiento_id = 'c0000000-0000-4000-8000-0000000000a9'
+    where actividad_id = 'd0000000-0000-4000-8000-000000000002'$$,
+  '%mismo mes y condominio%',
+  'No se vincula una actividad de octubre con un movimiento de septiembre'
+);
+select throws_like(
+  $$update public.actividades_finanzas set movimiento_id = 'c0000000-0000-4000-8000-0000000000b1'
+    where actividad_id = 'd0000000-0000-4000-8000-000000000002'$$,
+  '%mismo mes y condominio%',
+  'No se vincula una actividad de A con un movimiento de B'
+);
+select throws_like(
+  $$update public.movimientos set periodo_id = null, fecha = '2026-09-28'
+    where id = 'c0000000-0000-4000-8000-0000000000a1'$$,
+  '%vinculado a una actividad de otro mes%',
+  'Un movimiento vinculado no se cambia a otro mes que el de su actividad'
+);
+select throws_like(
+  $$update public.actividades set periodo_id = null, fecha = '2026-09-28'
+    where id = 'd0000000-0000-4000-8000-000000000003'$$,
+  '%vinculada a un movimiento de otro mes%',
+  'Una actividad vinculada no se cambia a otro mes que el de su movimiento'
+);
+select lives_ok(
+  $$update public.actividades_finanzas set movimiento_id = 'c0000000-0000-4000-8000-0000000000a1'
+    where actividad_id = 'd0000000-0000-4000-8000-000000000002'$$,
+  'Sí se vincula una actividad con un movimiento del mismo mes'
+);
+select lives_ok(
+  $$update public.actividades_finanzas set movimiento_id = null
+    where actividad_id = 'd0000000-0000-4000-8000-000000000002'$$,
+  'Desvincular siempre se permite'
+);
+
 -- Reporte de septiembre de A (versión 1)
 insert into public.reportes (condominio_id, periodo_id, tipo, version, storage_path) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000009', 'finanzas', 1,
@@ -135,9 +172,19 @@ select is(
   1000.00::numeric(14,2),
   'El segundo mes toma solo el saldo final del mes anterior (se ignora el valor enviado)'
 );
-select throws_ok(
+select throws_like(
   $$insert into public.periodos (condominio_id, anio, mes) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 12)$$,
-  'P0001', null, 'No se crea diciembre si falta noviembre (los meses van seguidos)'
+  '%el siguiente debe ser 11/2026%',
+  'No se crea diciembre si el último mes es octubre (hint mes_no_consecutivo)'
+);
+select throws_like(
+  $$insert into public.periodos (condominio_id, anio, mes) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 8)$$,
+  '%El primer mes de este condominio es 09/2026%',
+  'No se crea un mes anterior al primero del condominio (hint mes_anterior_al_inicio)'
+);
+select throws_ok(
+  $$insert into public.periodos (condominio_id, anio, mes) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 10)$$,
+  '23505', null, 'Un mes repetido lo rechaza la restricción única (no la regla de meses seguidos)'
 );
 
 -- Privilegios: periodos_estado solo lectura; nadie tiene TRUNCATE en tablas con dinero

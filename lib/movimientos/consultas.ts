@@ -22,7 +22,10 @@ import type { Database } from "@/lib/supabase/database.types";
 // cerrados; el rol actividades, nada). Todo el dinero se convierte a centavos
 // con aCentavos y se calcula con lib/calculos.
 
-export type EstadoPeriodo = Database["public"]["Enums"]["estado_periodo"];
+/** Filas por consulta al leer movimientos (límite de Supabase: ~1000). */
+const TAMANO_BLOQUE = 1000;
+
+export type EstadoPeriodo =Database["public"]["Enums"]["estado_periodo"];
 
 export type Periodo = {
   id: string;
@@ -125,17 +128,34 @@ export function periodoAnteriorDe(periodos: readonly Periodo[], periodo: Periodo
 export const obtenerMovimientosDePeriodo = cache(
   async (condominioId: string, periodoId: string): Promise<MovimientoLista[]> => {
     const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("movimientos")
-      .select(
-        "id, fecha, tipo, descripcion, monto, concepto_ingreso_id, cuenta_egreso_id, unidad, proveedor, revisado_duplicado, justificacion_sin_comprobante, creado_en, cuenta:cuentas_egreso!movimientos_cuenta_fk(nombre), concepto:conceptos_ingreso!movimientos_concepto_fk(nombre), comprobantes(id)",
-      )
-      .eq("condominio_id", condominioId)
-      .eq("periodo_id", periodoId)
-      .order("fecha", { ascending: false })
-      .order("creado_en", { ascending: false });
-    if (error) throw new Error("No pudimos cargar los movimientos.");
-    return (data ?? []).map((m) => ({
+    // Supabase entrega como máximo ~1000 filas por consulta: se lee en bloques
+    // para que los saldos y totales del mes nunca queden incompletos. El orden
+    // termina en `id` para que los bloques no se encimen ni se salten filas.
+    const bloque = (desde: number) =>
+      supabase
+        .from("movimientos")
+        .select(
+          "id, fecha, tipo, descripcion, monto, concepto_ingreso_id, cuenta_egreso_id, unidad, proveedor, revisado_duplicado, justificacion_sin_comprobante, creado_en, cuenta:cuentas_egreso!movimientos_cuenta_fk(nombre), concepto:conceptos_ingreso!movimientos_concepto_fk(nombre), comprobantes(id)",
+        )
+        .eq("condominio_id", condominioId)
+        .eq("periodo_id", periodoId)
+        .order("fecha", { ascending: false })
+        .order("creado_en", { ascending: false })
+        .order("id", { ascending: true })
+        .range(desde, desde + TAMANO_BLOQUE - 1);
+    type Fila = NonNullable<Awaited<ReturnType<typeof bloque>>["data"]>[number];
+
+    const filas: Fila[] = [];
+    for (;;) {
+      const { data, error } = await bloque(filas.length);
+      if (error) throw new Error("No pudimos cargar los movimientos.");
+      if (!data || data.length === 0) break;
+      filas.push(...data);
+      // Sin cortar cuando el bloque viene "incompleto": si el servidor tuviera
+      // un límite menor a 1000, se seguiría leyendo hasta recibir un bloque vacío.
+    }
+
+    return filas.map((m) => ({
       id: m.id,
       fecha: m.fecha,
       tipo: m.tipo,

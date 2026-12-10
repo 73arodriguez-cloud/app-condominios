@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { permisoAccion } from "@/lib/auth/permiso-accion";
 import { obtenerUsuario } from "@/lib/auth/sesion";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -10,6 +9,7 @@ import { mensajeErrorBase, MENSAJE_SIN_SENAL } from "@/lib/supabase/errores";
 import { esquemaInvitacion, esquemaRol } from "@/lib/validaciones/configuracion";
 import { erroresDeCampos, esquemaId, type Resultado } from "@/lib/validaciones/movimientos";
 import type { Rol } from "@/lib/auth/roles";
+import { urlSitio } from "@/lib/url-sitio";
 
 // Usuarios del condominio. Solo el administrador (§3).
 // - La llave service_role (createAdminClient) SOLO se usa aquí, en el servidor,
@@ -45,17 +45,6 @@ function refrescar(condominioId: string) {
 function mensajeMembresia(error: { code?: string | null; message?: string | null } | null, porDefecto: string) {
   if (error?.message && /al menos un administrador/i.test(error.message)) return MENSAJE_ULTIMO_ADMIN;
   return mensajeErrorBase(error, porDefecto);
-}
-
-/** Origen de la app (http://localhost:3000, https://….vercel.app) para el enlace del correo. */
-async function origenDeLaApp(): Promise<string | null> {
-  const h = await headers();
-  const origen = h.get("origin");
-  if (origen && /^https?:\/\/[^/]+$/.test(origen)) return origen;
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  if (!host) return null;
-  const protocolo = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${protocolo}://${host}`;
 }
 
 export async function invitarPersona(
@@ -95,7 +84,7 @@ export async function invitarPersona(
     }
 
     // 3. No existe: se invita por correo con la llave de servidor.
-    const origen = await origenDeLaApp();
+    const origen = urlSitio();
     const admin = createAdminClient();
     const { error: errorInvitacion } = await admin.auth.admin.inviteUserByEmail(correo, {
       data: { nombre },

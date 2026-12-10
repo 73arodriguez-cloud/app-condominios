@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowLeft, Copy, ExternalLink, FileText, Pencil, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Copy, Download, ExternalLink, FileText, Pencil, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EsqueletoPagina } from "@/components/app/esqueletos";
 import {
@@ -28,6 +28,12 @@ import { esquemaId, NOMBRE_TIPO_COMPROBANTE } from "@/lib/validaciones/movimient
 export const metadata: Metadata = { title: "Movimiento · Condominios" };
 
 type Props = { params: Promise<{ condominio: string; id: string }> };
+
+/** ¿El comprobante es un XML (factura)? Se descarga en lugar de abrirse. */
+function esXml(c: { tipo_contenido: string | null; storage_path: string }): boolean {
+  const tipo = (c.tipo_contenido ?? "").toLowerCase();
+  return tipo === "application/xml" || tipo === "text/xml" || c.storage_path.toLowerCase().endsWith(".xml");
+}
 
 export default function DetalleMovimientoPage({ params }: Props) {
   return (
@@ -62,18 +68,34 @@ async function DetalleMovimiento({ params }: Props) {
   const clasificacion = m.tipo === "egreso" ? m.cuenta?.nombre : m.concepto?.nombre;
   const comprobantes = m.comprobantes ?? [];
 
-  // URLs firmadas de 1 hora (bucket privado).
+  // URLs firmadas de 1 hora (bucket privado). Los XML se firman con
+  // `download` para que se descarguen en lugar de abrirse en el navegador.
   const urls = new Map<string, string>();
-  if (comprobantes.length > 0) {
+  const xmls = comprobantes.filter(esXml);
+  const otros = comprobantes.filter((c) => !esXml(c));
+  if (otros.length > 0) {
     const { data: firmadas } = await supabase.storage
       .from("comprobantes")
       .createSignedUrls(
-        comprobantes.map((c) => c.storage_path),
+        otros.map((c) => c.storage_path),
         60 * 60,
       );
     for (const f of firmadas ?? []) {
       if (f.path && f.signedUrl && !f.error) urls.set(f.path, f.signedUrl);
     }
+  }
+  if (xmls.length > 0) {
+    const firmadasXml = await Promise.all(
+      xmls.map((c) =>
+        supabase.storage.from("comprobantes").createSignedUrl(c.storage_path, 60 * 60, {
+          download: c.nombre_archivo?.trim() || true,
+        }),
+      ),
+    );
+    firmadasXml.forEach((r, i) => {
+      const c = xmls[i];
+      if (c && r.data?.signedUrl && !r.error) urls.set(c.storage_path, r.data.signedUrl);
+    });
   }
 
   // ¿Posible duplicado? Misma fecha y monto en el mes, con descripción parecida.
@@ -216,11 +238,12 @@ async function DetalleMovimiento({ params }: Props) {
               const url = urls.get(c.storage_path) ?? null;
               const esImagen = (c.tipo_contenido ?? "").startsWith("image/") && !/hei[cf]/.test(c.tipo_contenido ?? "");
               const nombre = c.nombre_archivo ?? "Comprobante";
+              const xml = esXml(c);
               return (
                 <li key={c.id} className="flex items-center gap-3 rounded-xl p-2 ring-1 ring-foreground/10">
                   <a
                     href={url ?? undefined}
-                    target="_blank"
+                    target={xml ? undefined : "_blank"}
                     rel="noopener noreferrer"
                     aria-disabled={!url}
                     className="flex min-h-16 min-w-0 flex-1 items-center gap-3 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -241,7 +264,15 @@ async function DetalleMovimiento({ params }: Props) {
                       </span>
                       {url ? (
                         <span className="flex items-center gap-1 text-sm text-primary">
-                          Abrir <ExternalLink className="size-3.5" aria-hidden="true" />
+                          {xml ? (
+                            <>
+                              Descargar <Download className="size-3.5" aria-hidden="true" />
+                            </>
+                          ) : (
+                            <>
+                              Abrir <ExternalLink className="size-3.5" aria-hidden="true" />
+                            </>
+                          )}
                         </span>
                       ) : null}
                     </span>

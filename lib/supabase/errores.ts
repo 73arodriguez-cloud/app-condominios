@@ -27,6 +27,10 @@ const POR_PISTA: Record<string, string | null> = {
   siguiente_mes_cerrado:
     "El mes siguiente ya está cerrado, así que este no se puede cambiar. Primero hay que reabrir el mes siguiente.",
   falta_mes_anterior: "Primero hay que abrir el mes anterior; los meses se abren en orden.",
+  // Meses seguidos: el mensaje de la base dice cuál es el primer mes o cuál sigue.
+  mes_anterior_al_inicio: null,
+  mes_no_consecutivo: null,
+  movimiento_otro_mes: null,
   actividad_vinculada:
     "Esta actividad ya está ligada al dinero del condominio. Pide al administrador que la borre.",
 };

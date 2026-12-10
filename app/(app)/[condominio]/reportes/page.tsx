@@ -11,6 +11,7 @@ import type { EstadoPeriodo, TipoReporte } from "@/lib/pdf/tipos";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { BotonCompartir } from "./boton-compartir";
+import { BotonGuardarVersion } from "./boton-guardar-version";
 
 export const metadata: Metadata = { title: "Reportes · Condominios" };
 
@@ -147,8 +148,9 @@ async function Reportes({ params, searchParams }: Props) {
       {guardaVersiones(rol) ? (
         <p className="flex items-start gap-2 rounded-lg bg-muted px-3 py-3 text-sm text-muted-foreground">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          Cada vez que abres o compartes un PDF se guarda como una versión nueva (abajo, en
-          &quot;Versiones guardadas&quot;). Ninguna versión se borra.
+          Ver o compartir un PDF no guarda nada. Cuando el reporte esté listo, toca
+          &quot;Guardar versión&quot; y quedará abajo, en &quot;Versiones guardadas&quot;. Ninguna
+          versión se borra.
         </p>
       ) : null}
 
@@ -168,7 +170,7 @@ async function Reportes({ params, searchParams }: Props) {
                 </div>
                 <CardDescription className="text-base">{descripcion}</CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-3 sm:flex-row">
+              <CardContent className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 {permitido ? (
                   <>
                     <a
@@ -186,6 +188,14 @@ async function Reportes({ params, searchParams }: Props) {
                       titulo={`Reporte de ${NOMBRE_TIPO[tipo].toLowerCase()} · ${nombreMes}`}
                       className="flex-1"
                     />
+                    {guardaVersiones(rol) ? (
+                      <BotonGuardarVersion
+                        condominioId={condominio}
+                        periodoId={periodo.id}
+                        tipo={tipo}
+                        className="w-full sm:basis-full"
+                      />
+                    ) : null}
                   </>
                 ) : (
                   <p className="text-base text-muted-foreground">
@@ -206,7 +216,7 @@ async function Reportes({ params, searchParams }: Props) {
         {versiones.length === 0 ? (
           <p className="text-base text-muted-foreground">
             {guardaVersiones(rol)
-              ? "Todavía no hay versiones de este mes. Se guarda una cada vez que abres o compartes un PDF."
+              ? "Todavía no hay versiones de este mes. Toca \"Guardar versión\" en el reporte que quieras conservar."
               : "El administrador todavía no ha guardado versiones de este mes."}
           </p>
         ) : (

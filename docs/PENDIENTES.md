@@ -17,6 +17,15 @@ La actualiza el director al cerrar cada sesión. Marca `[x]` lo resuelto y anota
 - [ ] **Rol actividades:** ¿puede ver las actividades marcadas "lista" de un mes que todavía está abierto, o solo las de meses cerrados? (hoy: sí las ve).
 - [ ] ¿Solo Alejandro será administrador, o habrá otros administradores? (un administrador puede crear condominios nuevos).
 
+- [ ] **Comité y mes en revisión:** ¿el comité debe ver los números del mes mientras está "en revisión" (para aprobarlo), o solo cuando ya está cerrado? (hoy: solo cerrado). Afecta la Etapa 3.
+
+## Para la Etapa 3 (segunda auditoría 2026-12-10)
+- I-A: el comité debe ver SOLO la versión final del PDF (marcarla al cerrar el mes y servir el archivo guardado, no regenerarlo).
+- M-c: activar "Secure password change" en Supabase o limitar `crear-contrasena` a justo después del enlace del correo.
+
+- Archivos huérfanos: al eliminar un movimiento/actividad completo, sus archivos quedan en Storage (las políticas exigen que el registro exista). Hacer limpieza del lado del servidor (arquitecto).
+- Re-auditar los triggers nuevos de M-e/M-f (`revisar_vinculo_actividad_movimiento` y meses consecutivos).
+
 ## Hallazgos de seguridad menores por atender (auditoría 2026-12-09)
 - M4 mensajes de "no existe cuenta con ese correo" revelan qué correos tienen cuenta; M7 limpiar cachés del celular al cerrar sesión; M8 declarar `server-only`, encabezados CSP; M9 límite de intentos de login por IP de Vercel (considerar captcha); M2 comité ve todas las versiones del PDF (definir "final" en Etapa 3).
 

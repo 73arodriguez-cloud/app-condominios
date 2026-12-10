@@ -6,7 +6,8 @@ import { permisoAccion } from "@/lib/auth/permiso-accion";
 import type { Rol } from "@/lib/auth/roles";
 import { puedeEditarEnEstado } from "@/lib/movimientos/reglas";
 import { createClient } from "@/lib/supabase/server";
-import { mensajeErrorArchivo, mensajeErrorBase, MENSAJE_SIN_SENAL } from "@/lib/supabase/errores";
+import { mensajeErrorBase, MENSAJE_SIN_SENAL } from "@/lib/supabase/errores";
+import { quitarArchivosSinRomper } from "@/lib/supabase/quitar-archivos";
 import {
   erroresDeCampos,
   esquemaComprobante,
@@ -181,7 +182,7 @@ export async function actualizarMovimiento(
   }
 }
 
-/** Borra primero los archivos del comprobante y después el movimiento. */
+/** Borra primero el movimiento y después (si se puede) los archivos de sus comprobantes. */
 export async function eliminarMovimiento(
   condominioId: string,
   movimientoId: string,
@@ -212,24 +213,25 @@ export async function eliminarMovimiento(
       };
     }
 
+    // Rutas ANTES de borrar: después las filas de `comprobantes` ya no existen.
     const rutas = (mov.comprobantes ?? []).map((c) => c.storage_path);
-    if (rutas.length > 0) {
-      const { error: errorArchivos } = await supabase.storage.from("comprobantes").remove(rutas);
-      if (errorArchivos) {
-        return {
-          ok: false,
-          error: mensajeErrorArchivo(errorArchivos, "No pudimos borrar los comprobantes. Inténtalo de nuevo."),
-        };
-      }
-    }
 
-    // Las filas de `comprobantes` se borran en cascada con el movimiento.
+    // Primero la fila (las de `comprobantes` caen en cascada); los archivos,
+    // solo si eso salió bien. Un archivo huérfano es inofensivo; un movimiento
+    // cuyo comprobante se borró y que siguió existiendo perdería su evidencia.
     const { error: errorBorrar } = await supabase
       .from("movimientos")
       .delete()
       .eq("id", movimientoId)
       .eq("condominio_id", condominioId);
     if (errorBorrar) return { ok: false, error: mensajeErrorBase(errorBorrar, "No pudimos borrar el movimiento.") };
+
+    // OJO: la política `comprobantes_borrar` de Storage usa
+    // puede_capturar_movimiento(), que exige que el movimiento AÚN exista.
+    // Con el cliente del usuario este borrado normalmente no procede y los
+    // archivos quedan huérfanos (inofensivos: privados y sin fila que los
+    // muestre). No rompe la acción; solo se registra para limpiarlos después.
+    await quitarArchivosSinRomper(supabase, "comprobantes", rutas, `movimiento ${movimientoId}`);
 
     refrescar(condominioId);
     return { ok: true, datos: { periodoId: mov.periodo_id } };
@@ -303,7 +305,7 @@ export async function registrarComprobante(
   }
 }
 
-/** Borra el archivo del bucket y después su fila. */
+/** Borra la fila del comprobante y después su archivo del bucket. */
 export async function eliminarComprobante(condominioId: string, comprobanteId: string): Promise<Resultado> {
   const permiso = await permisoAccion(condominioId, ROLES_CAPTURA);
   if (!permiso.ok) return permiso;
@@ -325,16 +327,17 @@ export async function eliminarComprobante(condominioId: string, comprobanteId: s
       return { ok: false, error: "Ese mes ya no admite cambios: no se puede quitar el comprobante." };
     }
 
-    const { error: errorArchivo } = await supabase.storage.from("comprobantes").remove([comp.storage_path]);
-    if (errorArchivo) {
-      return { ok: false, error: mensajeErrorArchivo(errorArchivo, "No pudimos borrar el archivo. Inténtalo de nuevo.") };
-    }
+    // Primero la fila; el archivo, solo si eso salió bien (un archivo huérfano
+    // es inofensivo; una fila sin archivo pierde evidencia). El movimiento
+    // sigue existiendo, así que la política de Storage sí permite el borrado.
     const { error: errorBorrar } = await supabase
       .from("comprobantes")
       .delete()
       .eq("id", comprobanteId)
       .eq("condominio_id", condominioId);
     if (errorBorrar) return { ok: false, error: mensajeErrorBase(errorBorrar, "No pudimos quitar el comprobante.") };
+
+    await quitarArchivosSinRomper(supabase, "comprobantes", [comp.storage_path], `comprobante ${comprobanteId}`);
 
     refrescar(condominioId);
     return { ok: true };

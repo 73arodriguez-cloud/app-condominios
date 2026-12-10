@@ -100,6 +100,71 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- Movimiento vinculado a una actividad: mismo condominio y mismo mes
+-- (hint movimiento_otro_mes). Se revisa en los tres lados del vínculo:
+--   * actividades_finanzas (before insert/update): al vincular o cambiar el
+--     movimiento.
+--   * actividades y movimientos (after update, solo si cambió periodo_id): al
+--     cambiar la fecha a otro mes con un vínculo existente.
+-- El mensaje no revela montos (lo puede ver el rol actividades al mover la
+-- fecha de su actividad). Desvincular (movimiento_id = null) siempre se permite;
+-- también el "set null" automático cuando se borra el movimiento.
+-- -----------------------------------------------------------------------------
+create or replace function public.revisar_vinculo_actividad_movimiento()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if tg_table_name = 'actividades_finanzas' then
+    if new.movimiento_id is null then
+      return new;
+    end if;
+    if not exists (
+      select 1
+      from public.actividades a
+      join public.movimientos m on m.id = new.movimiento_id
+      where a.id = new.actividad_id
+        and a.condominio_id = new.condominio_id
+        and m.condominio_id = new.condominio_id
+        and m.periodo_id = a.periodo_id
+    ) then
+      raise exception 'El movimiento vinculado debe ser del mismo mes y condominio que la actividad.'
+        using errcode = 'P0001', hint = 'movimiento_otro_mes';
+    end if;
+    return new;
+
+  elsif tg_table_name = 'actividades' then
+    if exists (
+      select 1
+      from public.actividades_finanzas f
+      join public.movimientos m on m.id = f.movimiento_id
+      where f.actividad_id = new.id
+        and m.periodo_id <> new.periodo_id
+    ) then
+      raise exception 'Esta actividad está vinculada a un movimiento de otro mes: no se puede cambiar a este mes. Pide al administrador que la desvincule primero.'
+        using errcode = 'P0001', hint = 'movimiento_otro_mes';
+    end if;
+    return null;
+
+  elsif tg_table_name = 'movimientos' then
+    if exists (
+      select 1
+      from public.actividades_finanzas f
+      join public.actividades a on a.id = f.actividad_id
+      where f.movimiento_id = new.id
+        and a.periodo_id <> new.periodo_id
+    ) then
+      raise exception 'Este movimiento está vinculado a una actividad de otro mes: no se puede cambiar a este mes. Desvincúlalo primero.'
+        using errcode = 'P0001', hint = 'movimiento_otro_mes';
+    end if;
+    return null;
+  end if;
+
+  raise exception 'Tabla sin regla de vínculo: %', tg_table_name;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- Triggers
 -- -----------------------------------------------------------------------------
 create trigger actividades_05_autor
@@ -121,6 +186,18 @@ create trigger actividades_auditoria
   after insert or update or delete on public.actividades
   for each row execute function public.registrar_auditoria();
 
+create trigger actividades_vinculo_mismo_mes
+  after update on public.actividades
+  for each row when (old.periodo_id is distinct from new.periodo_id)
+  execute function public.revisar_vinculo_actividad_movimiento();
+create trigger movimientos_vinculo_mismo_mes
+  after update on public.movimientos
+  for each row when (old.periodo_id is distinct from new.periodo_id)
+  execute function public.revisar_vinculo_actividad_movimiento();
+
+create trigger actividades_finanzas_10_vinculo
+  before insert or update on public.actividades_finanzas
+  for each row execute function public.revisar_vinculo_actividad_movimiento();
 create trigger actividades_finanzas_20_candado
   before insert or update or delete on public.actividades_finanzas
   for each row execute function public.bloquear_periodo_no_editable();
@@ -339,3 +416,4 @@ revoke execute on function public.puede_borrar_actividad(uuid)          from pub
 grant  execute on function public.puede_borrar_actividad(uuid)          to authenticated;
 
 revoke execute on function public.proteger_borrado_actividad()           from public, anon, authenticated;
+revoke execute on function public.revisar_vinculo_actividad_movimiento() from public, anon, authenticated;

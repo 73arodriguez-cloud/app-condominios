@@ -321,8 +321,13 @@ $$;
 --   * Solo el PRIMER mes del condominio lleva saldo inicial capturado a mano.
 --   * En los demás, al crear el mes se copia el saldo final del mes anterior; no
 --     se puede escribir otro valor (hint saldo_inicial_automatico).
---   * Los meses van seguidos: no se crea 11/2026 si existe un mes anterior pero
---     falta 10/2026 (hint falta_mes_anterior).
+--   * Los meses van seguidos (se valida al crear un mes):
+--       - no se crea un mes anterior al primero del condominio
+--         (hint mes_anterior_al_inicio);
+--       - si ya hay meses, el nuevo debe ser exactamente el siguiente al último
+--         (hint mes_no_consecutivo).
+--     Un mes que ya existe no se rechaza aquí: lo detiene la restricción única
+--     (así `insert ... on conflict do nothing` del seed sigue funcionando).
 --   * Al CERRAR un mes, el saldo inicial del mes siguiente (si existe y no está
 --     cerrado) se actualiza solo. Si el siguiente ya está cerrado y el saldo
 --     cambió, el cierre se rechaza (hint siguiente_mes_cerrado): primero hay que
@@ -366,6 +371,9 @@ declare
   v_esperado numeric(14,2);
   v_anio_ant int;
   v_mes_ant  int;
+  v_nuevo    int; -- mes como número consecutivo: anio * 12 + (mes - 1)
+  v_primero  int;
+  v_ultimo   int;
 begin
   if tg_op = 'UPDATE' and new.saldo_inicial is not distinct from old.saldo_inicial then
     return new;
@@ -374,17 +382,33 @@ begin
   v_anio_ant := case when new.mes = 1 then new.anio - 1 else new.anio end;
   v_mes_ant  := case when new.mes = 1 then 12 else new.mes - 1 end;
 
+  -- Meses seguidos (solo al crear; anio/mes no se pueden cambiar después).
+  if tg_op = 'INSERT' then
+    v_nuevo := new.anio * 12 + (new.mes - 1);
+    select min(p.anio * 12 + (p.mes - 1)), max(p.anio * 12 + (p.mes - 1))
+      into v_primero, v_ultimo
+    from public.periodos p
+    where p.condominio_id = new.condominio_id;
+
+    if v_ultimo is not null then
+      if v_nuevo < v_primero then
+        raise exception 'El primer mes de este condominio es %/%: no se pueden abrir meses anteriores.',
+          lpad((v_primero % 12 + 1)::text, 2, '0'), v_primero / 12
+          using errcode = 'P0001', hint = 'mes_anterior_al_inicio';
+      elsif v_nuevo > v_ultimo + 1 then
+        raise exception 'El último mes abierto es %/%: el siguiente debe ser %/% (los meses van seguidos).',
+          lpad((v_ultimo % 12 + 1)::text, 2, '0'), v_ultimo / 12,
+          lpad(((v_ultimo + 1) % 12 + 1)::text, 2, '0'), (v_ultimo + 1) / 12
+          using errcode = 'P0001', hint = 'mes_no_consecutivo';
+      end if;
+      -- v_nuevo entre el primero y el último: ya existe (no hay huecos);
+      -- lo rechaza la restricción periodos_un_mes_por_condominio.
+    end if;
+  end if;
+
   v_anterior := public.periodo_vecino(new.condominio_id, new.anio, new.mes, -1);
 
   if v_anterior is null then
-    if tg_op = 'INSERT' and exists (
-      select 1 from public.periodos p
-      where p.condominio_id = new.condominio_id
-        and p.anio * 12 + p.mes < new.anio * 12 + new.mes
-    ) then
-      raise exception 'Primero abre el mes %/%: los meses deben ir seguidos.', lpad(v_mes_ant::text, 2, '0'), v_anio_ant
-        using errcode = 'P0001', hint = 'falta_mes_anterior';
-    end if;
     return new; -- primer mes del condominio: saldo inicial capturado a mano
   end if;
 
