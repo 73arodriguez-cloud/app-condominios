@@ -23,6 +23,46 @@ export type EstadoInicioSesion = {
   correo?: string;
 };
 
+/** Correo para "¿Olvidaste tu contraseña?". */
+export const esquemaOlvideContrasena = z.object({
+  correo: esquemaInicioSesion.shape.correo,
+});
+
+/** Contraseña nueva (invitación o recuperación). */
+export const esquemaCrearContrasena = z
+  .object({
+    contrasena: z
+      .string()
+      .min(8, "Usa al menos 8 caracteres.")
+      .max(72, "La contraseña es demasiado larga (máximo 72 caracteres)."),
+    confirmacion: z.string().min(1, "Escribe otra vez la contraseña."),
+  })
+  .refine((d) => d.contrasena === d.confirmacion, {
+    path: ["confirmacion"],
+    message: "Las dos contraseñas no son iguales.",
+  });
+
+/** Respuesta de las Server Actions de contraseña. */
+export type EstadoContrasena = {
+  error?: string;
+  /** Mensaje de éxito (neutro) para mostrar. */
+  aviso?: string;
+  campos?: Partial<Record<"correo" | "contrasena" | "confirmacion", string>>;
+  correo?: string;
+};
+
+/** Primer mensaje de error por campo para cualquier formulario de este archivo. */
+export function erroresDeContrasena(error: z.ZodError): EstadoContrasena["campos"] {
+  const errores: NonNullable<EstadoContrasena["campos"]> = {};
+  for (const issue of error.issues) {
+    const campo = issue.path[0];
+    if ((campo === "correo" || campo === "contrasena" || campo === "confirmacion") && !errores[campo]) {
+      errores[campo] = issue.message;
+    }
+  }
+  return errores;
+}
+
 /** Primer mensaje de error de cada campo, listo para mostrar. */
 export function erroresPorCampo(error: z.ZodError): ErroresCampos {
   const errores: ErroresCampos = {};

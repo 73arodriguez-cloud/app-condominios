@@ -14,8 +14,12 @@ import { obtenerConfigSupabase } from "@/lib/supabase/config";
 
 const RUTA_INICIAR_SESION = "/iniciar-sesion";
 
-/** Pantallas que se pueden abrir sin sesión. */
-const RUTAS_PUBLICAS = [RUTA_INICIAR_SESION, "/sin-conexion"];
+/**
+ * Pantallas que se pueden abrir sin sesión. /auth/confirm recibe el enlace de
+ * los correos (invitación y recuperación). /crear-contrasena NO está aquí:
+ * exige sesión, pero a quien ya la tiene no se le manda al inicio.
+ */
+const RUTAS_PUBLICAS = [RUTA_INICIAR_SESION, "/olvide-contrasena", "/auth/confirm", "/sin-conexion"];
 
 function esRutaPublica(pathname: string) {
   return RUTAS_PUBLICAS.some((ruta) => pathname === ruta || pathname.startsWith(`${ruta}/`));

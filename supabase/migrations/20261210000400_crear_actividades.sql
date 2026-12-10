@@ -201,6 +201,40 @@ as $$
   );
 $$;
 
+-- ¿El usuario actual puede BORRAR esta actividad? (RPC para la app: se consulta
+-- antes de borrar las fotos de Storage). Reúne las tres reglas del borrado:
+--   1. política actividades_borrar (admin/capturista cualquiera; rol actividades
+--      solo las suyas en borrador),
+--   2. trigger actividades_40_proteger_borrado (rol actividades no borra si hay
+--      fila en actividades_finanzas),
+--   3. candado de mes (abierto: sí · en_revision: solo administrador · cerrado: nadie).
+-- Solo devuelve true/false: no revela montos. Para actividades de otro
+-- condominio (o inexistentes) devuelve false.
+create or replace function public.puede_borrar_actividad(p_actividad uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.actividades a
+    join public.periodos p on p.id = a.periodo_id
+    where a.id = p_actividad
+      and (
+        public.tiene_rol(a.condominio_id, '{administrador,capturista}'::public.rol[])
+        or (public.tiene_rol(a.condominio_id, '{actividades}'::public.rol[])
+            and a.creado_por = (select auth.uid())
+            and a.estado = 'borrador'
+            and not exists (select 1 from public.actividades_finanzas f
+                            where f.actividad_id = a.id))
+      )
+      and (
+        p.estado = 'abierto'
+        or (p.estado = 'en_revision'
+            and public.tiene_rol(a.condominio_id, '{administrador}'::public.rol[]))
+      )
+  );
+$$;
+
 -- -----------------------------------------------------------------------------
 -- Políticas
 -- -----------------------------------------------------------------------------
@@ -301,5 +335,7 @@ revoke execute on function public.puede_editar_actividad(uuid, uuid)    from pub
 grant  execute on function public.puede_ver_actividad(uuid, uuid)       to authenticated;
 grant  execute on function public.puede_gestionar_actividad(uuid, uuid) to authenticated;
 grant  execute on function public.puede_editar_actividad(uuid, uuid)    to authenticated;
+revoke execute on function public.puede_borrar_actividad(uuid)          from public, anon;
+grant  execute on function public.puede_borrar_actividad(uuid)          to authenticated;
 
 revoke execute on function public.proteger_borrado_actividad()           from public, anon, authenticated;

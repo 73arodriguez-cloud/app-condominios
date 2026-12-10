@@ -754,6 +754,10 @@ export type Database = {
         Args: { p_condominio: string; p_movimiento: string }
         Returns: boolean
       }
+      puede_borrar_actividad: {
+        Args: { p_actividad: string }
+        Returns: boolean
+      }
       puede_editar_actividad: {
         Args: { p_actividad: string; p_condominio: string }
         Returns: boolean

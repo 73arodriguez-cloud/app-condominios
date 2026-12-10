@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Building, ChevronRight } from "lucide-react";
+import { Building, ChevronRight, Plus } from "lucide-react";
 import { BotonSalir } from "@/components/app/boton-salir";
 import { EXTRAS_POR_ROL, rutaDe } from "@/components/app/destinos";
 import { EsqueletoPagina } from "@/components/app/esqueletos";
@@ -70,6 +70,20 @@ async function Mas({ params }: Props) {
                 </Link>
               </li>
             ))}
+            {rol === "administrador" ? (
+              <li>
+                <Link href="/nuevo-condominio" className={claseFila}>
+                  <Plus className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="flex min-w-0 flex-1 flex-col py-2">
+                    <span className="font-medium">Crear otro condominio</span>
+                    <span className="truncate text-sm text-muted-foreground">
+                      Con su propio espacio, separado de este
+                    </span>
+                  </span>
+                  <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </Link>
+              </li>
+            ) : null}
           </ul>
         </section>
       ) : null}

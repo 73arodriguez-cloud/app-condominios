@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
 import { Building } from "lucide-react";
+import { AvisoEnlace } from "./aviso-enlace";
 import { SinConfiguracion } from "@/components/app/sin-configuracion";
 import { supabaseConfigurado } from "@/lib/supabase/config";
 import { FormularioInicioSesion } from "./formulario-inicio-sesion";
@@ -28,13 +31,20 @@ export default function IniciarSesionPage() {
           </p>
         </div>
 
+        <Suspense fallback={null}>
+          <AvisoEnlace />
+        </Suspense>
+
         <div className="rounded-2xl bg-background p-5 shadow-sm ring-1 ring-foreground/10">
           <FormularioInicioSesion />
         </div>
 
-        <p className="mt-6 text-center text-sm text-muted-foreground">
-          ¿Olvidaste tu contraseña? Pide al administrador que te la restablezca.
-        </p>
+        <Link
+          href="/olvide-contrasena"
+          className="mx-auto mt-4 flex min-h-11 items-center rounded-lg px-3 text-base font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          ¿Olvidaste tu contraseña?
+        </Link>
       </div>
     </main>
   );

@@ -17,7 +17,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(96);
+select plan(99);
 
 -- -----------------------------------------------------------------------------
 -- Preparación (como postgres, sin sesión de usuario = "servidor")
@@ -29,7 +29,8 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('22222222-2222-4222-8222-222222222222', 'capturista.a@prueba.test',  '{"nombre":"Capturista A"}'),
   ('33333333-3333-4333-8333-333333333333', 'actividades.a@prueba.test', '{"nombre":"Actividades A"}'),
   ('44444444-4444-4444-8444-444444444444', 'comite.a@prueba.test',      '{"nombre":"Comite A"}'),
-  ('55555555-5555-4555-8555-555555555555', 'admin.b@prueba.test',       '{"nombre":"Admin B"}');
+  ('55555555-5555-4555-8555-555555555555', 'admin.b@prueba.test',       '{"nombre":"Admin B"}'),
+  ('66666666-6666-4666-8666-666666666666', 'exmiembro.a@prueba.test',   '{"nombre":"Exmiembro A"}');
 
 insert into public.condominios (id, nombre) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Condominio A (prueba)'),
@@ -44,6 +45,9 @@ insert into public.membresias (user_id, condominio_id, rol) values
   ('33333333-3333-4333-8333-333333333333', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'actividades'),
   ('44444444-4444-4444-8444-444444444444', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'comite'),
   ('55555555-5555-4555-8555-555555555555', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'administrador');
+-- Miembro desactivado de A: solo el administrador de A debe ver su perfil.
+insert into public.membresias (user_id, condominio_id, rol, activo) values
+  ('66666666-6666-4666-8666-666666666666', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'capturista', false);
 
 -- Periodos: A septiembre (primer mes, se cerrará), A octubre (abierto), B octubre (abierto).
 -- Inserts separados: el trigger del saldo inicial de octubre debe ver septiembre.
@@ -172,6 +176,7 @@ select is((select count(*)::int from public.movimientos where condominio_id = 'b
 select is((select count(*)::int from public.comprobantes where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve comprobantes de B');
 select is((select count(*)::int from public.auditoria where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve auditoría de B');
 select is((select count(*)::int from public.perfiles where id = '55555555-5555-4555-8555-555555555555'), 0, 'A no ve el perfil del admin de B');
+select is((select count(*)::int from public.perfiles where id = '66666666-6666-4666-8666-666666666666'), 1, 'El administrador de A ve el perfil de un miembro desactivado de A');
 select is((select count(*)::int from storage.objects where name like 'bbbbbbbb-%'), 0, 'A no ve archivos de B en Storage');
 select is((select count(*)::int from storage.objects where name like 'aaaaaaaa-%'), 3, 'A sí ve sus propios archivos (comprobante, logo y reporte)');
 select is((select count(*)::int from storage.objects where bucket_id = 'evidencias' and name like 'bbbbbbbb-%'), 0, 'A no ve evidencias de B');
@@ -230,6 +235,10 @@ select throws_ok(
 );
 select is(public.periodo_abierto('b0000000-0000-4000-8000-000000000010'), false, 'periodo_abierto no revela el estado de un mes de B');
 
+-- Como admin de B: no puede borrar una actividad de A (mes abierto, borrador)
+set local request.jwt.claims = '{"sub":"55555555-5555-4555-8555-555555555555","role":"authenticated"}';
+select is(public.puede_borrar_actividad('d0000000-0000-4000-8000-000000000003'), false, 'puede_borrar_actividad: false para una actividad de otro condominio');
+
 -- =============================================================================
 -- 2. Rol actividades: sin dinero
 -- =============================================================================
@@ -285,6 +294,12 @@ select lives_ok(
             (select id from public.secciones_actividad where condominio_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and nombre = 'Otros'),
             'Borrador para borrar')$$,
   'actividades: crea un borrador propio'
+);
+select is(
+  array[public.puede_borrar_actividad('d0000000-0000-4000-8000-000000000002'),
+        public.puede_borrar_actividad('d0000000-0000-4000-8000-000000000004')],
+  array[false, true],
+  'puede_borrar_actividad (rol actividades): false si está vinculada a dinero, true si es su borrador sin dinero'
 );
 select lives_ok(
   $$delete from public.actividades where id = 'd0000000-0000-4000-8000-000000000004'$$,

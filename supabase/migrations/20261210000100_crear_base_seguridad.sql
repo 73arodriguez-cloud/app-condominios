@@ -198,7 +198,11 @@ as $$
     and m.activo;
 $$;
 
--- ¿El usuario actual comparte al menos un condominio (activo) con p_usuario?
+-- ¿El usuario actual comparte al menos un condominio con p_usuario?
+-- El usuario actual siempre debe tener membresía activa. La de p_usuario debe
+-- estar activa, salvo que el usuario actual sea administrador de ese
+-- condominio: el administrador ve también a los miembros desactivados (para
+-- poder identificarlos y reactivarlos).
 create or replace function public.comparte_condominio(p_usuario uuid)
 returns boolean
 language sql
@@ -213,7 +217,7 @@ as $$
     where yo.user_id = (select auth.uid())
       and yo.activo
       and otro.user_id = p_usuario
-      and otro.activo
+      and (otro.activo or yo.rol = 'administrador')
   );
 $$;
 

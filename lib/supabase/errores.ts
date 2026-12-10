@@ -20,6 +20,15 @@ const POR_PISTA: Record<string, string | null> = {
   saldo_no_cuadra: null,
   motivo_obligatorio: "Para reabrir un mes cerrado escribe el motivo.",
   transicion_invalida: "Ese cambio de estado no está permitido para este mes.",
+  saldo_inicial_automatico:
+    "El saldo inicial de este mes se toma solo del saldo final del mes anterior; no se puede escribir a mano.",
+  saldo_inicial_no_coincide:
+    "El saldo inicial no coincide con el saldo final del mes anterior. Revisa el mes anterior antes de seguir.",
+  siguiente_mes_cerrado:
+    "El mes siguiente ya está cerrado, así que este no se puede cambiar. Primero hay que reabrir el mes siguiente.",
+  falta_mes_anterior: "Primero hay que abrir el mes anterior; los meses se abren en orden.",
+  actividad_vinculada:
+    "Esta actividad ya está ligada al dinero del condominio. Pide al administrador que la borre.",
 };
 
 export const MENSAJE_SIN_SENAL = "No pudimos conectar. Revisa tu señal e inténtalo de nuevo.";
