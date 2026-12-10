@@ -17,7 +17,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(94);
+select plan(96);
 
 -- -----------------------------------------------------------------------------
 -- Preparación (como postgres, sin sesión de usuario = "servidor")
@@ -456,6 +456,31 @@ select is(
   1500.00::numeric(14,2),
   'Al cerrar septiembre, el saldo inicial de octubre se actualiza solo'
 );
+
+-- Signo de la diferencia: saldo calculado − saldo del banco (como diferenciaConciliacion).
+-- Octubre: 1500 − 798 = 702 calculado; banco 1000  =>  diferencia −298.
+update public.periodos set saldo_banco_cierre = 1000.00 where id = 'a0000000-0000-4000-8000-000000000010';
+select is(
+  (select diferencia from public.resumen_periodo('a0000000-0000-4000-8000-000000000010')),
+  -298.00::numeric(14,2),
+  'resumen_periodo: diferencia = saldo calculado − saldo del banco'
+);
+
+-- "Es correcto" (revisado_duplicado) se borra solo si cambia el monto.
+update public.movimientos set revisado_duplicado = true where id = 'c0000000-0000-4000-8000-0000000000a1';
+with u as (
+  update public.movimientos m
+     set monto = 799.00
+    from (select id, revisado_duplicado as antes from public.movimientos
+          where id = 'c0000000-0000-4000-8000-0000000000a1') a
+   where m.id = a.id
+  returning a.antes, m.revisado_duplicado as despues
+)
+select is(
+  array[antes, despues],
+  array[true, false],
+  'movimientos: marcar "Es correcto" se respeta, y al cambiar el monto se reinicia'
+) from u;
 
 select * from finish();
 rollback;

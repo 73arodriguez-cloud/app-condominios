@@ -277,6 +277,25 @@ begin
 end;
 $$;
 
+-- "Es correcto" (revisado_duplicado) vale solo para los datos que se revisaron:
+-- si cambia fecha, monto, tipo o descripción, la marca se borra y el movimiento
+-- vuelve a revisarse como posible duplicado. Si esos campos no cambian, se
+-- respeta lo que mande el UPDATE (así se puede marcar "Es correcto").
+create or replace function public.reiniciar_revision_duplicado()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if new.fecha       is distinct from old.fecha
+     or new.monto       is distinct from old.monto
+     or new.tipo        is distinct from old.tipo
+     or new.descripcion is distinct from old.descripcion then
+    new.revisado_duplicado := false;
+  end if;
+  return new;
+end;
+$$;
+
 -- Periodos: un mes cerrado no cambia (solo se reabre con cambiar_estado_periodo).
 create or replace function public.proteger_periodo()
 returns trigger
@@ -406,6 +425,9 @@ create trigger movimientos_10_periodo
 create trigger movimientos_15_huella
   before insert or update on public.movimientos
   for each row execute function public.calcular_huella_movimiento();
+create trigger movimientos_17_reiniciar_duplicado
+  before update on public.movimientos
+  for each row execute function public.reiniciar_revision_duplicado();
 create trigger movimientos_20_candado
   before insert or update or delete on public.movimientos
   for each row execute function public.bloquear_periodo_no_editable();
@@ -581,7 +603,10 @@ as $$
     (p.saldo_inicial + t.ingresos - t.egresos)::numeric(14,2),
     p.saldo_banco_cierre,
     case when p.saldo_banco_cierre is null then null
-         else (p.saldo_banco_cierre - (p.saldo_inicial + t.ingresos - t.egresos))::numeric(14,2) end,
+         -- diferencia = saldo calculado − saldo del banco (igual que
+         -- diferenciaConciliacion en lib/calculos/saldo.ts). Positivo: la app
+         -- tiene más que el banco.
+         else ((p.saldo_inicial + t.ingresos - t.egresos) - p.saldo_banco_cierre)::numeric(14,2) end,
     t.sin_clasificar::int,
     t.sin_comprobante::int
   from p cross join t;
@@ -771,6 +796,7 @@ revoke execute on function public.periodo_de_fila(text, jsonb)        from publi
 revoke execute on function public.bloquear_periodo_no_editable()      from public, anon, authenticated;
 revoke execute on function public.asignar_periodo_por_fecha()         from public, anon, authenticated;
 revoke execute on function public.calcular_huella_movimiento()        from public, anon, authenticated;
+revoke execute on function public.reiniciar_revision_duplicado()      from public, anon, authenticated;
 revoke execute on function public.proteger_periodo()                  from public, anon, authenticated;
 revoke execute on function public.fijar_saldo_inicial()               from public, anon, authenticated;
 revoke execute on function public.saldo_final_periodo(uuid)           from public, anon, authenticated;

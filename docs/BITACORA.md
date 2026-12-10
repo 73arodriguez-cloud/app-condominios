@@ -8,7 +8,9 @@ Registro de cada sesión de trabajo, la más reciente arriba. La actualiza el di
 - **Etapa:** 0 (cimientos) y 1 (lo esencial)
 - **Hecho hasta ahora:** Node 26 y Git instalados (winget, con permiso de Alejandro). Proyecto Next.js 16.5 creado en la raíz con todas las librerías del stack, shadcn/ui, Supabase CLI, Vitest, Playwright + chromium, git init. Descubierto: los agentes en segundo plano no tienen terminal → el director ejecuta comandos.
 - **Listo y guardado (2 commits):** PWA instalable + íconos + página sin conexión; cálculos de dinero con 75 pruebas que pasan; inicio de sesión, navegación por rol y páginas provisionales; 6 migraciones con RLS, Storage, auditoría, script `scripts/sembrar-demo.mjs` (aún no aplicadas: falta Supabase). lint y build pasan.
-- **En curso:** auditor (revisión de migraciones y sesión), móvil B (periodos y movimientos), PDF (Finanzas y Actividades).
+- **Commit 60a5e2c:** captura de movimientos con foto, periodos (abrir/revisión/cerrar/reabrir), Inicio con datos, PDF Finanzas y Actividades + Compartir, correcciones de la auditoría (C1 vista periodos_estado, registro cerrado, saldo inicial encadenado, sin TRUNCATE, script demo con lista permitida). lint, 75 pruebas y build pasan. Migraciones y pgTAP (94) SIN ejecutar todavía.
+- **En curso:** móvil C (configuración, catálogos, usuarios/invitaciones, actividades con fotos); arquitecto (reset de revisado_duplicado al editar, signo de diferencia).
+- **Después:** con Supabase listo → db push, test db, gen types, sembrar demo, probador QA en navegador, re-auditoría.
 - **Falta que Alejandro:** cree el proyecto Supabase de desarrollo (`docs/guias/CONFIGURAR-SUPABASE.md`). Después el director corre `supabase db push` y `node --env-file=.env.local scripts/sembrar-demo.mjs`.
 - **Decisiones de Alejandro:** avanzar sin esperar Supabase; él creará el proyecto de desarrollo y pegará las llaves en `.env.local`.
 - **Siguiente paso si se corta la sesión:** revisar qué existe en `lib/calculos/`, `supabase/migrations/`, `app/`; correr `npm run build` y `npm test`; continuar con pantallas (desarrollador-movil-pwa).
