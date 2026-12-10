@@ -15,16 +15,15 @@ describe("saldoFinal", () => {
     expect(saldoFinal(0, [], [])).toBe(0);
   });
 
-  it("octubre 2026 con los totales del resumen del PDF: 712,147.82 + 434,003.51 − 854,464.44 = 291,686.89", () => {
+  it("si la retención se capturara como egreso, el saldo no cuadraría con el banco (291,686.89)", () => {
     const final = saldoFinal(SALDO_INICIAL_OCT, [INGRESOS_OCT], [EGRESOS_OCT]);
     expect(aPesos(final)).toBe("291686.89");
     expect(formatoMXN(final)).toBe("$291,686.89");
   });
 
-  // PENDIENTE DE CONFIRMAR CON ALEJANDRO: el plan de etapas pide 721,686.89, que es
-  // exactamente el saldo del PDF + 430,000.00 (la partida de "retención"). Es decir,
-  // 721,686.89 solo sale si esa partida NO se cuenta como egreso.
-  it("octubre 2026 = 721,686.89 solo si la partida de 430,000.00 no se resta como egreso", () => {
+  // CONFIRMADO POR ALEJANDRO (2026-12-09): los 430,000.00 de "retención" siguen en la
+  // cuenta del banco. No es un egreso: no se captura. Saldo real de octubre = 721,686.89.
+  it("octubre 2026 = 721,686.89 (la retención de 430,000.00 no es egreso)", () => {
     const final = saldoFinal(SALDO_INICIAL_OCT, [INGRESOS_OCT], [EGRESOS_OCT - PARTIDA_RETENCION_OCT]);
     expect(aPesos(final)).toBe("721686.89");
     expect(formatoMXN(final)).toBe("$721,686.89");

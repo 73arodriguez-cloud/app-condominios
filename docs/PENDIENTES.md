@@ -8,7 +8,7 @@ La actualiza el director al cerrar cada sesión. Marca `[x]` lo resuelto y anota
 - [ ] ¿Se agrega la cuenta **DEVOLUCIONES DE DEPÓSITOS**? (Hoy van en OTROS.)
 - [ ] ¿El comité puede ver los movimientos mientras el mes está **en revisión**, o solo cuando se cierra? (`docs/ESPECIFICACION.md` §3 dice "solo meses publicados"; el flujo de revisión de §4.8 sugiere que los ve en revisión.)
 
-- [ ] **Saldo de octubre (importante):** con los totales del PDF "Detalle de gastos" (saldo inicial 712,147.82 + ingresos 434,003.51 − egresos 854,464.44) el saldo final es **291,686.89**, no 721,686.89. La diferencia es exactamente **430,000.00**: la partida del 31/10 "Retención para el pago de adeudo de vigilancia". ¿Ese dinero salió del banco (saldo real 291,686.89) o sigue en la cuenta? La app hoy lo trata como egreso normal.
+- [x] ~~Saldo de octubre~~ → Resuelto 2026-12-09: los 430,000 siguen en la cuenta; no se capturan como egreso. Saldo real 721,686.89 (DECISIONES #16).
 - [ ] **Alerta bimestral:** hoy compara el cargo del mes contra el promedio de los meses con cargo de los últimos 12 meses. ¿Así, o por bimestres de calendario (ene-feb, mar-abr…)?
 - [ ] Cuenta **mensual** que estuvo en $0 todo el año y este mes trae gasto: ¿debe alertar? (hoy no).
 - [ ] Cuenta con **presupuesto $0** que tiene gasto: ¿debe alertar? (hoy no; se trata como "sin presupuesto").
