@@ -6,6 +6,8 @@
 --   * En revisión: solo el administrador corrige (y el servidor).
 --   * El comité ve movimientos y comprobantes SOLO de periodos cerrados.
 --   * El rol actividades no tiene ninguna política sobre estas tablas (0 filas).
+--   * Saldo inicial encadenado: solo el primer mes se captura a mano (DECISIONES #18).
+--   * periodos_estado: vista de solo lectura (DECISIONES #17).
 -- =============================================================================
 
 create table public.periodos (
@@ -93,12 +95,20 @@ create index comprobantes_movimiento_idx on public.comprobantes (movimiento_id);
 
 -- -----------------------------------------------------------------------------
 -- Funciones auxiliares de periodo
+-- Las que puede llamar un usuario con sesión devuelven false para periodos de
+-- condominios donde no es miembro activo: no revelan nada de condominios ajenos.
 -- -----------------------------------------------------------------------------
 create or replace function public.periodo_abierto(p_periodo uuid)
 returns boolean
 language sql stable security definer set search_path = ''
 as $$
-  select exists (select 1 from public.periodos p where p.id = p_periodo and p.estado = 'abierto');
+  select exists (
+    select 1 from public.periodos p
+    where p.id = p_periodo
+      and p.estado = 'abierto'
+      and (public.es_servidor()
+           or public.tiene_rol(p.condominio_id, '{administrador,capturista,actividades,comite}'::public.rol[]))
+  );
 $$;
 
 -- "Publicado" = cerrado (aprobado). Es lo único que ve el comité.
@@ -106,11 +116,18 @@ create or replace function public.periodo_publicado(p_periodo uuid)
 returns boolean
 language sql stable security definer set search_path = ''
 as $$
-  select exists (select 1 from public.periodos p where p.id = p_periodo and p.estado = 'cerrado');
+  select exists (
+    select 1 from public.periodos p
+    where p.id = p_periodo
+      and p.estado = 'cerrado'
+      and (public.es_servidor()
+           or public.tiene_rol(p.condominio_id, '{administrador,capturista,actividades,comite}'::public.rol[]))
+  );
 $$;
 
 -- ¿El usuario actual puede modificar datos de este periodo con alguno de p_roles?
 -- abierto: cualquiera de p_roles · en_revision: solo administrador · cerrado: nadie.
+-- (Ya filtra por tiene_rol: para un condominio ajeno siempre es false.)
 create or replace function public.periodo_editable(p_periodo uuid, p_roles public.rol[])
 returns boolean
 language sql stable security definer set search_path = ''
@@ -281,8 +298,95 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- Saldo inicial encadenado (Regla #3: saldo inicial = saldo final del mes anterior)
+--   * Solo el PRIMER mes del condominio lleva saldo inicial capturado a mano.
+--   * En los demás, al crear el mes se copia el saldo final del mes anterior; no
+--     se puede escribir otro valor (hint saldo_inicial_automatico).
+--   * Los meses van seguidos: no se crea 11/2026 si existe un mes anterior pero
+--     falta 10/2026 (hint falta_mes_anterior).
+--   * Al CERRAR un mes, el saldo inicial del mes siguiente (si existe y no está
+--     cerrado) se actualiza solo. Si el siguiente ya está cerrado y el saldo
+--     cambió, el cierre se rechaza (hint siguiente_mes_cerrado): primero hay que
+--     reabrir el mes siguiente. Ver cambiar_estado_periodo.
+-- -----------------------------------------------------------------------------
+
+-- Saldo final calculado de un periodo: saldo inicial + ingresos − egresos.
+-- Uso interno (triggers y cambiar_estado_periodo): no la llama el cliente.
+create or replace function public.saldo_final_periodo(p_periodo uuid)
+returns numeric(14,2)
+language sql security definer set search_path = ''
+as $$
+  select (
+    p.saldo_inicial
+    + coalesce((select sum(m.monto) from public.movimientos m
+                where m.periodo_id = p.id and m.tipo = 'ingreso'), 0)
+    - coalesce((select sum(m.monto) from public.movimientos m
+                where m.periodo_id = p.id and m.tipo = 'egreso'), 0)
+  )::numeric(14,2)
+  from public.periodos p
+  where p.id = p_periodo;
+$$;
+
+-- Id del mes inmediato anterior (o siguiente, p_desplazamiento = 1) del mismo condominio.
+create or replace function public.periodo_vecino(p_condominio uuid, p_anio int, p_mes int, p_desplazamiento int)
+returns uuid
+language sql stable security definer set search_path = ''
+as $$
+  select p.id
+  from public.periodos p
+  where p.condominio_id = p_condominio
+    and p.anio * 12 + (p.mes - 1) = p_anio * 12 + (p_mes - 1) + p_desplazamiento;
+$$;
+
+create or replace function public.fijar_saldo_inicial()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_anterior uuid;
+  v_esperado numeric(14,2);
+  v_anio_ant int;
+  v_mes_ant  int;
+begin
+  if tg_op = 'UPDATE' and new.saldo_inicial is not distinct from old.saldo_inicial then
+    return new;
+  end if;
+
+  v_anio_ant := case when new.mes = 1 then new.anio - 1 else new.anio end;
+  v_mes_ant  := case when new.mes = 1 then 12 else new.mes - 1 end;
+
+  v_anterior := public.periodo_vecino(new.condominio_id, new.anio, new.mes, -1);
+
+  if v_anterior is null then
+    if tg_op = 'INSERT' and exists (
+      select 1 from public.periodos p
+      where p.condominio_id = new.condominio_id
+        and p.anio * 12 + p.mes < new.anio * 12 + new.mes
+    ) then
+      raise exception 'Primero abre el mes %/%: los meses deben ir seguidos.', lpad(v_mes_ant::text, 2, '0'), v_anio_ant
+        using errcode = 'P0001', hint = 'falta_mes_anterior';
+    end if;
+    return new; -- primer mes del condominio: saldo inicial capturado a mano
+  end if;
+
+  v_esperado := public.saldo_final_periodo(v_anterior);
+  if tg_op = 'INSERT' then
+    new.saldo_inicial := v_esperado; -- se ignora lo que mande el cliente
+  elsif new.saldo_inicial <> v_esperado then
+    raise exception 'El saldo inicial es automático: es el saldo final de %/% (%).',
+      lpad(v_mes_ant::text, 2, '0'), v_anio_ant, to_char(v_esperado, 'FM999,999,999,990.00')
+      using errcode = 'P0001', hint = 'saldo_inicial_automatico';
+  end if;
+  return new;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- Triggers (los before se ejecutan en orden alfabético de nombre)
 -- -----------------------------------------------------------------------------
+create trigger periodos_05_saldo_inicial
+  before insert or update on public.periodos
+  for each row execute function public.fijar_saldo_inicial();
 create trigger periodos_10_proteger
   before update or delete on public.periodos
   for each row execute function public.proteger_periodo();
@@ -412,11 +516,18 @@ create policy comprobantes_borrar on public.comprobantes
 -- La usa el rol actividades (que no puede leer la tabla periodos) para elegir el
 -- mes de una actividad y saber si está cerrado. Corre con permisos del dueño
 -- (security_invoker = false) y filtra explícitamente por membresía.
+--
+-- SOLO LECTURA, con dos candados (auditoría C1, DECISIONES #17):
+--   1. `select distinct` hace que Postgres NO la considere actualizable: un
+--      insert/update/delete sobre la vista falla siempre (si no, como corre con
+--      permisos del dueño, se saltaría RLS y cambiar_estado_periodo).
+--      Como `id` es único, distinct no cambia el resultado.
+--   2. Privilegios: revoke all y luego solo grant select (ver "Privilegios").
 -- -----------------------------------------------------------------------------
 create view public.periodos_estado
   with (security_invoker = false, security_barrier = true)
 as
-  select p.id, p.condominio_id, p.anio, p.mes, p.estado
+  select distinct p.id, p.condominio_id, p.anio, p.mes, p.estado
   from public.periodos p
   where p.condominio_id in (select public.mis_condominios());
 
@@ -483,6 +594,12 @@ $$;
 --   en_revision -> cerrado      (vuelve a validar lo mismo)
 --   en_revision -> abierto      (regresar a captura; motivo opcional)
 --   cerrado     -> abierto      (reabrir; motivo OBLIGATORIO, queda en auditoría)
+-- Al pasar a en_revision o cerrado también valida que el saldo inicial sea el
+-- saldo final del mes anterior (hint saldo_inicial_no_coincide).
+-- Al cerrar, actualiza el saldo inicial del mes siguiente si existe y no está
+-- cerrado; si está cerrado y el saldo cambió, rechaza (hint siguiente_mes_cerrado).
+-- A quien no es miembro del condominio le responde "No se encontró el mes."
+-- (no revela que el mes existe).
 -- -----------------------------------------------------------------------------
 create or replace function public.cambiar_estado_periodo(
   p_periodo      uuid,
@@ -495,12 +612,18 @@ security definer
 set search_path = ''
 as $$
 declare
-  v        public.periodos;
-  r        record;
-  v_motivo text := nullif(trim(coalesce(p_motivo, '')), '');
+  v           public.periodos;
+  v_sig       public.periodos;
+  r           record;
+  v_motivo    text := nullif(trim(coalesce(p_motivo, '')), '');
+  v_anterior  uuid;
+  v_esperado  numeric(14,2);
+  v_final     numeric(14,2);
+  v_siguiente uuid;
 begin
-  select * into v from public.periodos where id = p_periodo for update;
-  if not found then
+  select * into v from public.periodos where id = p_periodo;
+  if not found
+     or not (public.es_servidor() or public.mi_rol(v.condominio_id) is not null) then
     raise exception 'No se encontró el mes.' using errcode = 'P0002';
   end if;
 
@@ -508,6 +631,8 @@ begin
           or public.tiene_rol(v.condominio_id, '{administrador}'::public.rol[])) then
     raise exception 'Solo el administrador puede cambiar el estado del mes.' using errcode = '42501';
   end if;
+
+  select * into v from public.periodos where id = p_periodo for update;
 
   if v.estado = p_nuevo_estado then
     raise exception 'El mes ya está en ese estado.' using errcode = 'P0001';
@@ -528,6 +653,17 @@ begin
   end if;
 
   if p_nuevo_estado in ('en_revision', 'cerrado') then
+    v_anterior := public.periodo_vecino(v.condominio_id, v.anio, v.mes, -1);
+    if v_anterior is not null then
+      v_esperado := public.saldo_final_periodo(v_anterior);
+      if v.saldo_inicial <> v_esperado then
+        raise exception 'El saldo inicial de este mes (%) no coincide con el saldo final del mes anterior (%). Cierra primero el mes anterior: al cerrarlo, este saldo se actualiza solo.',
+          to_char(v.saldo_inicial, 'FM999,999,999,990.00'),
+          to_char(v_esperado, 'FM999,999,999,990.00')
+          using errcode = 'P0001', hint = 'saldo_inicial_no_coincide';
+      end if;
+    end if;
+
     select * into r from public.resumen_periodo(p_periodo);
     if r.sin_clasificar > 0 then
       raise exception 'Hay % movimiento(s) sin clasificar. Clasifícalos antes de continuar.', r.sin_clasificar
@@ -546,6 +682,23 @@ begin
     end if;
   end if;
 
+  -- Al cerrar: el mes siguiente debe arrancar con el saldo final de este.
+  if p_nuevo_estado = 'cerrado' then
+    v_siguiente := public.periodo_vecino(v.condominio_id, v.anio, v.mes, 1);
+    if v_siguiente is not null then
+      select * into v_sig from public.periodos where id = v_siguiente for update;
+      v_final := public.saldo_final_periodo(v.id);
+      if v_sig.saldo_inicial <> v_final and v_sig.estado = 'cerrado' then
+        raise exception 'El mes siguiente (%/%) ya está cerrado con saldo inicial % y este mes termina con %. Reabre primero %/%.',
+          lpad(v_sig.mes::text, 2, '0'), v_sig.anio,
+          to_char(v_sig.saldo_inicial, 'FM999,999,999,990.00'),
+          to_char(v_final, 'FM999,999,999,990.00'),
+          lpad(v_sig.mes::text, 2, '0'), v_sig.anio
+          using errcode = 'P0001', hint = 'siguiente_mes_cerrado';
+      end if;
+    end if;
+  end if;
+
   perform set_config('app.motivo_auditoria', coalesce(v_motivo, ''), true);
 
   update public.periodos
@@ -556,6 +709,16 @@ begin
   returning * into v;
 
   perform set_config('app.motivo_auditoria', '', true);
+
+  -- Re-sincronizar el saldo inicial del mes siguiente (abierto o en revisión).
+  if p_nuevo_estado = 'cerrado' and v_siguiente is not null
+     and v_sig.estado <> 'cerrado' and v_sig.saldo_inicial <> v_final then
+    perform set_config('app.motivo_auditoria',
+      'Saldo inicial actualizado al cerrar ' || lpad(v.mes::text, 2, '0') || '/' || v.anio, true);
+    update public.periodos set saldo_inicial = v_final where id = v_siguiente;
+    perform set_config('app.motivo_auditoria', '', true);
+  end if;
+
   return v;
 end;
 $$;
@@ -564,9 +727,12 @@ $$;
 -- Privilegios
 -- -----------------------------------------------------------------------------
 revoke all on public.periodos, public.movimientos, public.comprobantes from anon;
-revoke truncate on public.periodos, public.movimientos, public.comprobantes from authenticated;
+-- TRUNCATE no pasa por RLS ni por los candados de periodo: nadie lo tiene.
+revoke truncate on public.periodos, public.movimientos, public.comprobantes
+  from public, anon, authenticated, service_role;
 
 -- periodos: el estado y el cierre solo cambian con cambiar_estado_periodo.
+-- saldo_inicial: solo se respeta en el primer mes del condominio (trigger fijar_saldo_inicial).
 revoke insert, update, delete on public.periodos from authenticated;
 grant insert (condominio_id, anio, mes, saldo_inicial, saldo_banco_cierre) on public.periodos to authenticated;
 grant update (saldo_inicial, saldo_banco_cierre) on public.periodos to authenticated;
@@ -580,8 +746,10 @@ grant update (periodo_id, fecha, tipo, descripcion, monto, concepto_ingreso_id, 
 revoke update on public.comprobantes from authenticated;
 grant update (tipo, nombre_archivo) on public.comprobantes to authenticated;
 
-revoke all on public.periodos_estado from anon;
-grant select on public.periodos_estado to authenticated;
+-- Vistas: primero se quita TODO (Supabase da insert/update/delete/truncate por
+-- defecto a anon, authenticated y service_role en objetos nuevos) y luego solo lectura.
+revoke all on public.periodos_estado from public, anon, authenticated, service_role;
+grant select on public.periodos_estado to authenticated, service_role;
 
 revoke execute on function public.periodo_abierto(uuid)                         from public, anon;
 revoke execute on function public.periodo_publicado(uuid)                       from public, anon;
@@ -604,3 +772,6 @@ revoke execute on function public.bloquear_periodo_no_editable()      from publi
 revoke execute on function public.asignar_periodo_por_fecha()         from public, anon, authenticated;
 revoke execute on function public.calcular_huella_movimiento()        from public, anon, authenticated;
 revoke execute on function public.proteger_periodo()                  from public, anon, authenticated;
+revoke execute on function public.fijar_saldo_inicial()               from public, anon, authenticated;
+revoke execute on function public.saldo_final_periodo(uuid)           from public, anon, authenticated;
+revoke execute on function public.periodo_vecino(uuid, int, int, int) from public, anon, authenticated;

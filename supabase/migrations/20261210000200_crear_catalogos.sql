@@ -96,6 +96,7 @@ create policy secciones_actividad_editar on public.secciones_actividad
 
 revoke all on public.conceptos_ingreso, public.cuentas_egreso, public.secciones_actividad from anon;
 revoke delete, truncate on public.conceptos_ingreso, public.cuentas_egreso, public.secciones_actividad from authenticated;
+revoke truncate on public.conceptos_ingreso, public.cuentas_egreso, public.secciones_actividad from public, service_role;
 -- condominio_id no se puede cambiar después de creado
 revoke update on public.conceptos_ingreso, public.cuentas_egreso, public.secciones_actividad from authenticated;
 grant update (nombre, orden, activo)             on public.conceptos_ingreso   to authenticated;

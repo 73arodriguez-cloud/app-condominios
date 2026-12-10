@@ -3,17 +3,21 @@
 -- Todo ocurre dentro de una transacción que se deshace al final (rollback):
 -- no deja datos en la base.
 --
--- Casos (skill supabase-rls):
---   1. Un usuario del condominio A no ve ni modifica nada del condominio B (tablas y Storage).
---   2. El rol actividades obtiene 0 filas de movimientos y no ve montos de actividades.
---   3. El comité no ve movimientos de periodos abiertos.
---   4. Nadie inserta en un periodo cerrado.
---   5. Nadie borra ni edita la auditoría.
+-- Casos (skill supabase-rls + hallazgos de la auditoría de seguridad):
+--   1. Un usuario del condominio A no ve ni modifica nada del condominio B
+--      (tablas y Storage: comprobantes, evidencias, logos, reportes).
+--   2. El rol actividades obtiene 0 filas de movimientos, no ve montos de
+--      actividades, ni reportes, ni auditoría; no llama funciones de administrador
+--      y solo borra sus actividades en borrador sin dinero vinculado.
+--   3. El comité no ve movimientos ni montos de actividades de periodos abiertos.
+--   4. Nadie inserta en un periodo cerrado; la vista periodos_estado es de solo lectura.
+--   5. Nadie borra ni edita la auditoría; nadie tiene TRUNCATE.
+--   6. Reabrir deja el motivo en auditoría; el saldo inicial se encadena solo.
 -- =============================================================================
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(48);
+select plan(94);
 
 -- -----------------------------------------------------------------------------
 -- Preparación (como postgres, sin sesión de usuario = "servidor")
@@ -41,10 +45,14 @@ insert into public.membresias (user_id, condominio_id, rol) values
   ('44444444-4444-4444-8444-444444444444', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'comite'),
   ('55555555-5555-4555-8555-555555555555', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'administrador');
 
--- Periodos: A septiembre (se cerrará), A octubre (abierto), B octubre (abierto)
+-- Periodos: A septiembre (primer mes, se cerrará), A octubre (abierto), B octubre (abierto).
+-- Inserts separados: el trigger del saldo inicial de octubre debe ver septiembre.
 insert into public.periodos (id, condominio_id, anio, mes, saldo_inicial) values
-  ('a0000000-0000-4000-8000-000000000009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 9, 1000.00),
-  ('a0000000-0000-4000-8000-000000000010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 10, 1500.00),
+  ('a0000000-0000-4000-8000-000000000009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 9, 1000.00);
+-- El 1500 que se manda se IGNORA: octubre toma el saldo final de septiembre (1000 en este momento).
+insert into public.periodos (id, condominio_id, anio, mes, saldo_inicial) values
+  ('a0000000-0000-4000-8000-000000000010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 10, 1500.00);
+insert into public.periodos (id, condominio_id, anio, mes, saldo_inicial) values
   ('b0000000-0000-4000-8000-000000000010', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 2026, 10, 9000.00);
 
 insert into public.movimientos (id, condominio_id, periodo_id, fecha, tipo, descripcion, monto, concepto_ingreso_id, cuenta_egreso_id, creado_por) values
@@ -80,14 +88,27 @@ insert into public.actividades (id, condominio_id, periodo_id, fecha, seccion_id
    (select id from public.secciones_actividad where condominio_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and nombre = 'Otros'),
    'Borrador del admin', 'borrador', '11111111-1111-4111-8111-111111111111');
 
+-- Montos: septiembre (lo verá el comité al cerrar) y dos de octubre (abierto).
+-- d...02 es un borrador del rol actividades vinculado a dinero (no lo puede borrar).
 insert into public.actividades_finanzas (actividad_id, condominio_id, monto_informativo, movimiento_id) values
+  ('d0000000-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 300.00, 'c0000000-0000-4000-8000-0000000000a9'),
   ('d0000000-0000-4000-8000-000000000003', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 798.00, 'c0000000-0000-4000-8000-0000000000a1'),
   ('d0000000-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 150.00, null);
+
+-- Reporte de septiembre de A (versión 1)
+insert into public.reportes (condominio_id, periodo_id, tipo, version, storage_path) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000009', 'finanzas', 1,
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/a0000000-0000-4000-8000-000000000009/finanzas-v1.pdf');
 
 -- Archivos en Storage (objetos de prueba, sin contenido)
 insert into storage.objects (bucket_id, name, owner) values
   ('comprobantes', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/c0000000-0000-4000-8000-0000000000a1/factura.pdf', '22222222-2222-4222-8222-222222222222'),
-  ('comprobantes', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/c0000000-0000-4000-8000-0000000000b1/factura.pdf', '55555555-5555-4555-8555-555555555555');
+  ('comprobantes', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/c0000000-0000-4000-8000-0000000000b1/factura.pdf', '55555555-5555-4555-8555-555555555555'),
+  ('logos',        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/logo.png', '11111111-1111-4111-8111-111111111111'),
+  ('logos',        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/logo.png', '55555555-5555-4555-8555-555555555555'),
+  ('reportes',     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/a0000000-0000-4000-8000-000000000009/finanzas-v1.pdf', '11111111-1111-4111-8111-111111111111'),
+  ('reportes',     'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/b0000000-0000-4000-8000-000000000010/finanzas-v1.pdf', '55555555-5555-4555-8555-555555555555'),
+  ('evidencias',   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/e0000000-0000-4000-8000-0000000000b1/foto.jpg', '55555555-5555-4555-8555-555555555555');
 
 -- Cerrar septiembre de A (directo, como servidor)
 update public.periodos set estado = 'cerrado', cerrado_en = now()
@@ -102,6 +123,36 @@ select is(
   (select count(*)::int from pg_tables where schemaname = 'public' and not rowsecurity),
   0,
   'Todas las tablas de public tienen RLS activado'
+);
+
+-- Saldo inicial encadenado
+select is(
+  (select saldo_inicial from public.periodos where id = 'a0000000-0000-4000-8000-000000000010'),
+  1000.00::numeric(14,2),
+  'El segundo mes toma solo el saldo final del mes anterior (se ignora el valor enviado)'
+);
+select throws_ok(
+  $$insert into public.periodos (condominio_id, anio, mes) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 12)$$,
+  'P0001', null, 'No se crea diciembre si falta noviembre (los meses van seguidos)'
+);
+
+-- Privilegios: periodos_estado solo lectura; nadie tiene TRUNCATE en tablas con dinero
+select ok(
+  not has_table_privilege('authenticated', 'public.periodos_estado', 'INSERT, UPDATE, DELETE, TRUNCATE'),
+  'authenticated no tiene insert/update/delete/truncate en periodos_estado'
+);
+select ok(
+  has_table_privilege('authenticated', 'public.periodos_estado', 'SELECT'),
+  'authenticated sí puede leer periodos_estado'
+);
+select is(
+  (select count(*)::int
+   from unnest(array['movimientos', 'comprobantes', 'periodos', 'actividades', 'actividades_finanzas',
+                     'evidencias', 'auditoria', 'condominios', 'reportes']) as t (tabla)
+   cross join unnest(array['anon', 'authenticated', 'service_role']) as r (rol)
+   where has_table_privilege(r.rol, 'public.' || t.tabla, 'TRUNCATE')),
+  0,
+  'Nadie (anon, authenticated, service_role) tiene TRUNCATE en tablas con dinero'
 );
 
 -- =============================================================================
@@ -122,7 +173,10 @@ select is((select count(*)::int from public.comprobantes where condominio_id = '
 select is((select count(*)::int from public.auditoria where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve auditoría de B');
 select is((select count(*)::int from public.perfiles where id = '55555555-5555-4555-8555-555555555555'), 0, 'A no ve el perfil del admin de B');
 select is((select count(*)::int from storage.objects where name like 'bbbbbbbb-%'), 0, 'A no ve archivos de B en Storage');
-select is((select count(*)::int from storage.objects where name like 'aaaaaaaa-%'), 1, 'A sí ve sus propios archivos');
+select is((select count(*)::int from storage.objects where name like 'aaaaaaaa-%'), 3, 'A sí ve sus propios archivos (comprobante, logo y reporte)');
+select is((select count(*)::int from storage.objects where bucket_id = 'evidencias' and name like 'bbbbbbbb-%'), 0, 'A no ve evidencias de B');
+select is((select count(*)::int from storage.objects where bucket_id = 'logos'      and name like 'bbbbbbbb-%'), 0, 'A no ve el logo de B');
+select is((select count(*)::int from storage.objects where bucket_id = 'reportes'   and name like 'bbbbbbbb-%'), 0, 'A no ve reportes de B');
 
 select throws_ok(
   $$insert into public.movimientos (condominio_id, periodo_id, fecha, tipo, descripcion, monto)
@@ -151,6 +205,30 @@ select throws_ok(
   $$select public.agregar_miembro('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'admin.a@prueba.test', 'administrador')$$,
   '42501', null, 'A no puede usar agregar_miembro en B'
 );
+select throws_ok(
+  $$insert into storage.objects (bucket_id, name, owner)
+    values ('evidencias', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/e0000000-0000-4000-8000-0000000000b1/intruso.jpg', '11111111-1111-4111-8111-111111111111')$$,
+  '42501', null, 'A no puede subir evidencias a la carpeta de B'
+);
+select throws_ok(
+  $$insert into storage.objects (bucket_id, name, owner)
+    values ('logos', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/intruso.png', '11111111-1111-4111-8111-111111111111')$$,
+  '42501', null, 'A no puede cambiar el logo de B'
+);
+select throws_ok(
+  $$insert into storage.objects (bucket_id, name, owner)
+    values ('reportes', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/b0000000-0000-4000-8000-000000000010/intruso.pdf', '11111111-1111-4111-8111-111111111111')$$,
+  '42501', null, 'A no puede subir reportes a la carpeta de B'
+);
+select throws_ok(
+  $$select public.siguiente_version_reporte('b0000000-0000-4000-8000-000000000010', 'finanzas')$$,
+  'P0002', null, 'siguiente_version_reporte sobre un mes de B responde "no encontrado" (no revela que existe)'
+);
+select throws_ok(
+  $$select public.cambiar_estado_periodo('b0000000-0000-4000-8000-000000000010', 'en_revision')$$,
+  'P0002', null, 'cambiar_estado_periodo sobre un mes de B responde "no encontrado" (no revela que existe)'
+);
+select is(public.periodo_abierto('b0000000-0000-4000-8000-000000000010'), false, 'periodo_abierto no revela el estado de un mes de B');
 
 -- =============================================================================
 -- 2. Rol actividades: sin dinero
@@ -169,6 +247,55 @@ select is(
   '{d0000000-0000-4000-8000-000000000001,d0000000-0000-4000-8000-000000000002}',
   'actividades: ve solo las suyas y las que están en "lista"'
 );
+select is((select count(*)::int from public.reportes), 0, 'actividades: no lee reportes');
+select is((select count(*)::int from storage.objects where bucket_id = 'reportes'), 0, 'actividades: no ve archivos de reportes');
+select is((select count(*)::int from public.auditoria), 0, 'actividades: no lee la auditoría');
+select throws_ok(
+  $$select public.cambiar_estado_periodo('a0000000-0000-4000-8000-000000000010', 'en_revision')$$,
+  '42501', null, 'actividades: no puede cambiar el estado de un mes'
+);
+select throws_ok(
+  $$select public.agregar_miembro('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'actividades.a@prueba.test', 'administrador')$$,
+  '42501', null, 'actividades: no puede usar agregar_miembro'
+);
+select throws_ok(
+  $$insert into public.actividades_finanzas (actividad_id, condominio_id, monto_informativo)
+    values ('d0000000-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1.00)$$,
+  '42501', null, 'actividades: no inserta en actividades_finanzas'
+);
+select throws_ok(
+  $$insert into public.periodos_estado (condominio_id, anio, mes, estado) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2027, 1, 'abierto')$$,
+  null::char(5), null, 'actividades: no inserta en periodos_estado'
+);
+select throws_ok(
+  $$update public.periodos_estado set estado = 'abierto' where id = 'a0000000-0000-4000-8000-000000000009'$$,
+  null::char(5), null, 'actividades: no actualiza periodos_estado'
+);
+select throws_ok(
+  $$delete from public.periodos_estado where id = 'a0000000-0000-4000-8000-000000000010'$$,
+  null::char(5), null, 'actividades: no borra en periodos_estado'
+);
+select throws_ok(
+  $$delete from public.actividades where id = 'd0000000-0000-4000-8000-000000000002'$$,
+  'P0001', null, 'actividades: no borra su borrador si está vinculado a dinero'
+);
+select lives_ok(
+  $$insert into public.actividades (id, condominio_id, periodo_id, fecha, seccion_id, titulo)
+    values ('d0000000-0000-4000-8000-000000000004', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000010', '2026-10-20',
+            (select id from public.secciones_actividad where condominio_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and nombre = 'Otros'),
+            'Borrador para borrar')$$,
+  'actividades: crea un borrador propio'
+);
+select lives_ok(
+  $$delete from public.actividades where id = 'd0000000-0000-4000-8000-000000000004'$$,
+  'actividades: borra su borrador sin dinero'
+);
+select is((select count(*)::int from public.actividades where id = 'd0000000-0000-4000-8000-000000000004'), 0, 'actividades: el borrador propio sí se borró');
+select lives_ok(
+  $$delete from public.actividades where id = 'd0000000-0000-4000-8000-000000000001'$$,
+  'actividades: intentar borrar una actividad "lista" ajena no da error, pero no afecta filas'
+);
+select is((select count(*)::int from public.actividades where id = 'd0000000-0000-4000-8000-000000000001'), 1, 'actividades: la actividad "lista" ajena sigue ahí');
 
 -- =============================================================================
 -- 3. Comité: solo meses cerrados
@@ -183,9 +310,29 @@ select is(
   '{d0000000-0000-4000-8000-000000000001}',
   'comité: solo ve actividades "lista" de meses cerrados'
 );
+select is(
+  (select count(*)::int from public.actividades_finanzas
+   where actividad_id in ('d0000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000003')),
+  0,
+  'comité: no ve montos de actividades de meses abiertos'
+);
+select is((select count(*)::int from public.actividades_finanzas), 1, 'comité: sí ve el monto de la actividad del mes cerrado');
+select is((select count(*)::int from public.reportes), 1, 'comité: ve el reporte del mes cerrado');
+select throws_ok(
+  $$insert into public.periodos_estado (condominio_id, anio, mes, estado) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2027, 1, 'abierto')$$,
+  null::char(5), null, 'comité: no inserta en periodos_estado'
+);
+select throws_ok(
+  $$update public.periodos_estado set estado = 'abierto' where id = 'a0000000-0000-4000-8000-000000000009'$$,
+  null::char(5), null, 'comité: no actualiza periodos_estado'
+);
+select throws_ok(
+  $$delete from public.periodos_estado where id = 'a0000000-0000-4000-8000-000000000010'$$,
+  null::char(5), null, 'comité: no borra en periodos_estado'
+);
 
 -- =============================================================================
--- 4. Nadie inserta en un periodo cerrado
+-- 4. Nadie inserta en un periodo cerrado; periodos_estado de solo lectura
 -- =============================================================================
 set local request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}';
 select throws_ok(
@@ -196,6 +343,18 @@ select throws_ok(
 select throws_ok(
   $$select public.cambiar_estado_periodo('a0000000-0000-4000-8000-000000000009', 'abierto', 'quiero editar')$$,
   '42501', null, 'capturista: no puede reabrir un mes'
+);
+select throws_ok(
+  $$insert into public.periodos_estado (condominio_id, anio, mes, estado) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2027, 1, 'abierto')$$,
+  null::char(5), null, 'capturista: no inserta en periodos_estado'
+);
+select throws_ok(
+  $$update public.periodos_estado set estado = 'abierto' where id = 'a0000000-0000-4000-8000-000000000009'$$,
+  null::char(5), null, 'capturista: no actualiza periodos_estado (no puede reabrir saltándose la función)'
+);
+select throws_ok(
+  $$delete from public.periodos_estado where id = 'a0000000-0000-4000-8000-000000000010'$$,
+  null::char(5), null, 'capturista: no borra en periodos_estado'
 );
 
 set local request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
@@ -211,6 +370,10 @@ select throws_ok(
 select throws_ok(
   $$select public.cambiar_estado_periodo('a0000000-0000-4000-8000-000000000009', 'abierto', '  ')$$,
   'P0001', null, 'administrador: reabrir sin motivo no se permite'
+);
+select throws_ok(
+  $$update public.periodos set saldo_inicial = 5.00 where id = 'a0000000-0000-4000-8000-000000000010'$$,
+  'P0001', null, 'administrador: no escribe a mano el saldo inicial de un mes que no es el primero'
 );
 
 set local request.jwt.claims = '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
@@ -248,6 +411,50 @@ select is(
   (select descripcion from public.movimientos where id = 'c0000000-0000-4000-8000-0000000000b1'),
   'Vigilancia B',
   'El movimiento de B sigue intacto (ni editado ni borrado por A)'
+);
+
+-- =============================================================================
+-- 6. Reabrir con motivo y re-sincronizar el saldo inicial (como admin de A)
+--    Septiembre: saldo inicial 1000 + ingreso 500 = 1500. Octubre quedó en 1000.
+-- =============================================================================
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
+
+select lives_ok(
+  $$select public.cambiar_estado_periodo('a0000000-0000-4000-8000-000000000009', 'abierto', 'Corregir factura de vigilancia')$$,
+  'administrador: reabre septiembre con motivo'
+);
+select is(
+  (select count(*)::int from public.auditoria
+   where tabla = 'periodos'
+     and registro_id = 'a0000000-0000-4000-8000-000000000009'
+     and motivo = 'Corregir factura de vigilancia'
+     and antes ->> 'estado' = 'cerrado'
+     and despues ->> 'estado' = 'abierto'),
+  1,
+  'Reabrir deja el motivo en la auditoría'
+);
+select throws_like(
+  $$select public.cambiar_estado_periodo('a0000000-0000-4000-8000-000000000010', 'en_revision')$$,
+  '%no coincide con el saldo final del mes anterior%',
+  'Octubre no pasa a revisión si su saldo inicial no es el saldo final de septiembre'
+);
+select lives_ok(
+  $$update public.periodos set saldo_banco_cierre = 1500.00 where id = 'a0000000-0000-4000-8000-000000000009'$$,
+  'administrador: captura el saldo del banco de septiembre'
+);
+select lives_ok(
+  $$select public.cambiar_estado_periodo('a0000000-0000-4000-8000-000000000009', 'en_revision')$$,
+  'administrador: envía septiembre a revisión'
+);
+select lives_ok(
+  $$select public.cambiar_estado_periodo('a0000000-0000-4000-8000-000000000009', 'cerrado')$$,
+  'administrador: cierra septiembre'
+);
+select is(
+  (select saldo_inicial from public.periodos where id = 'a0000000-0000-4000-8000-000000000010'),
+  1500.00::numeric(14,2),
+  'Al cerrar septiembre, el saldo inicial de octubre se actualiza solo'
 );
 
 select * from finish();

@@ -9,7 +9,9 @@
 //   NEXT_PUBLIC_SUPABASE_URL    (obligatoria)
 //   SUPABASE_SERVICE_ROLE_KEY   (obligatoria, NUNCA se imprime)
 //   DEMO_PASSWORD               (obligatoria, contraseña de los 4 usuarios demo)
-//   SUPABASE_ENTORNO            (opcional; si vale "produccion" el script se niega a correr)
+//   SUPABASE_PROJECT_ID_DESARROLLO (obligatoria; id del proyecto de DESARROLLO.
+//                                 Lista permitida: si la URL no es de ese proyecto,
+//                                 el script se niega a correr)
 //
 // Crea (si no existen): 4 usuarios demo, "Residencial Los Encinos (DEMO)" con un
 // usuario por rol, "Privada Las Palmas (DEMO)" (solo admin@ es miembro, para
@@ -35,8 +37,25 @@ if (!URL_SUPABASE || !LLAVE_SERVICIO) {
 if (!PASSWORD_DEMO || PASSWORD_DEMO.length < 8) {
   fallar("Falta la variable DEMO_PASSWORD (mínimo 8 caracteres) con la contraseña de los usuarios demo.");
 }
-if ((process.env.SUPABASE_ENTORNO ?? "").toLowerCase().startsWith("produc")) {
-  fallar("SUPABASE_ENTORNO indica producción. Este script es solo para el proyecto de desarrollo.");
+// Lista permitida: solo corre si la URL pertenece al proyecto de DESARROLLO declarado.
+const ID_DESARROLLO = (process.env.SUPABASE_PROJECT_ID_DESARROLLO ?? "").trim().toLowerCase();
+if (!ID_DESARROLLO) {
+  fallar(
+    "Falta la variable SUPABASE_PROJECT_ID_DESARROLLO (el identificador del proyecto de DESARROLLO, " +
+      "la parte antes de .supabase.co). Sin ella el script no corre, para no tocar producción por error.",
+  );
+}
+let hostSupabase = "";
+try {
+  hostSupabase = new URL(URL_SUPABASE).host.toLowerCase();
+} catch {
+  fallar("NEXT_PUBLIC_SUPABASE_URL no es una dirección web válida.");
+}
+if (!hostSupabase.startsWith(`${ID_DESARROLLO}.`)) {
+  fallar(
+    "NEXT_PUBLIC_SUPABASE_URL no pertenece al proyecto de desarrollo indicado en SUPABASE_PROJECT_ID_DESARROLLO. " +
+      "Este script solo puede correr contra el proyecto de DESARROLLO.",
+  );
 }
 
 const sb = createClient(URL_SUPABASE, LLAVE_SERVICIO, {
@@ -390,6 +409,8 @@ async function main() {
   const saldoFinalSeptiembre = aTexto(
     ok(await sb.rpc("resumen_periodo", { p_periodo: septiembre.id }), "Resumen de septiembre")[0].saldo_final,
   );
+  // El saldo inicial de octubre lo pone la base (saldo final de septiembre) y se
+  // re-sincroniza al cerrar septiembre; esto solo es una red de seguridad.
   const octubre = await asegurarPeriodo(encinos, 2026, 10, saldoFinalSeptiembre);
   if (octubre.estado === "abierto" && aTexto(octubre.saldo_inicial) !== saldoFinalSeptiembre) {
     ok(

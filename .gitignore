@@ -22,3 +22,8 @@ public/sw*.js.map
 public/swe-worker*.js
 public/swe-worker*.js.map
 supabase/.temp/
+
+# Otras variantes de llaves
+.env.production
+.env.development
+supabase/signing_keys.json

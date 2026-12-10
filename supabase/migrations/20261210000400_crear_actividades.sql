@@ -78,6 +78,28 @@ create index evidencias_condominio_idx on public.evidencias (condominio_id);
 create index evidencias_actividad_idx  on public.evidencias (actividad_id, orden);
 
 -- -----------------------------------------------------------------------------
+-- Borrado de actividades vinculadas a dinero (auditoría M3)
+-- Una actividad con fila en actividades_finanzas (monto o movimiento vinculado)
+-- solo la borran el administrador, el capturista o el servidor. Así el rol
+-- actividades no puede, borrando la actividad, arrastrar en cascada datos de
+-- dinero que ni siquiera puede ver. El mensaje no revela el monto.
+-- -----------------------------------------------------------------------------
+create or replace function public.proteger_borrado_actividad()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.es_servidor()
+     and not public.tiene_rol(old.condominio_id, '{administrador,capturista}'::public.rol[])
+     and exists (select 1 from public.actividades_finanzas f where f.actividad_id = old.id) then
+    raise exception 'Esta actividad ya está vinculada a las finanzas del condominio. Pide al administrador que la borre.'
+      using errcode = 'P0001', hint = 'actividad_vinculada';
+  end if;
+  return old;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- Triggers
 -- -----------------------------------------------------------------------------
 create trigger actividades_05_autor
@@ -92,6 +114,12 @@ create trigger actividades_20_candado
 create trigger actividades_30_marca_tiempo
   before update on public.actividades
   for each row execute function public.actualizar_marca_tiempo();
+create trigger actividades_40_proteger_borrado
+  before delete on public.actividades
+  for each row execute function public.proteger_borrado_actividad();
+create trigger actividades_auditoria
+  after insert or update or delete on public.actividades
+  for each row execute function public.registrar_auditoria();
 
 create trigger actividades_finanzas_20_candado
   before insert or update or delete on public.actividades_finanzas
@@ -204,12 +232,15 @@ create policy actividades_editar on public.actividades
     or (public.tiene_rol(condominio_id, '{actividades}'::public.rol[])
         and creado_por = (select auth.uid()))
   );
+-- Rol actividades: solo borra SUS actividades en borrador (y, por el trigger
+-- actividades_40_proteger_borrado, solo si no están vinculadas a dinero).
 create policy actividades_borrar on public.actividades
   for delete to authenticated
   using (
     public.tiene_rol(condominio_id, '{administrador,capturista}'::public.rol[])
     or (public.tiene_rol(condominio_id, '{actividades}'::public.rol[])
-        and creado_por = (select auth.uid()))
+        and creado_por = (select auth.uid())
+        and estado = 'borrador')
   );
 
 -- actividades_finanzas: sin política para el rol actividades => 0 filas siempre.
@@ -250,7 +281,9 @@ create policy evidencias_borrar on public.evidencias
 -- Privilegios
 -- -----------------------------------------------------------------------------
 revoke all on public.actividades, public.actividades_finanzas, public.evidencias from anon;
-revoke truncate on public.actividades, public.actividades_finanzas, public.evidencias from authenticated;
+-- TRUNCATE no pasa por RLS ni por los candados de periodo: nadie lo tiene.
+revoke truncate on public.actividades, public.actividades_finanzas, public.evidencias
+  from public, anon, authenticated, service_role;
 
 revoke update on public.actividades from authenticated;
 grant update (periodo_id, fecha, seccion_id, titulo, descripcion, orden, estado)
@@ -268,3 +301,5 @@ revoke execute on function public.puede_editar_actividad(uuid, uuid)    from pub
 grant  execute on function public.puede_ver_actividad(uuid, uuid)       to authenticated;
 grant  execute on function public.puede_gestionar_actividad(uuid, uuid) to authenticated;
 grant  execute on function public.puede_editar_actividad(uuid, uuid)    to authenticated;
+
+revoke execute on function public.proteger_borrado_actividad()           from public, anon, authenticated;

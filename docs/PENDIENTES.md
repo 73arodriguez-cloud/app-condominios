@@ -14,6 +14,12 @@ La actualiza el director al cerrar cada sesión. Marca `[x]` lo resuelto y anota
 - [ ] Cuenta con **presupuesto $0** que tiene gasto: ¿debe alertar? (hoy no; se trata como "sin presupuesto").
 - [ ] Un **ingreso y un egreso** del mismo día, monto y texto: ¿se marcan como posible duplicado? (hoy sí).
 
+- [ ] **Rol actividades:** ¿puede ver las actividades marcadas "lista" de un mes que todavía está abierto, o solo las de meses cerrados? (hoy: sí las ve).
+- [ ] ¿Solo Alejandro será administrador, o habrá otros administradores? (un administrador puede crear condominios nuevos).
+
+## Hallazgos de seguridad menores por atender (auditoría 2026-12-09)
+- M4 mensajes de "no existe cuenta con ese correo" revelan qué correos tienen cuenta; M7 limpiar cachés del celular al cerrar sesión; M8 declarar `server-only`, encabezados CSP; M9 límite de intentos de login por IP de Vercel (considerar captcha); M2 comité ve todas las versiones del PDF (definir "final" en Etapa 3).
+
 ## Para arrancar la Etapa 0 (acciones de Alejandro)
 - [ ] Instalar Node.js LTS (nodejs.org) y Git (git-scm.com); después cerrar y volver a abrir la app de Claude.
 - [ ] Tener listas las cuentas de GitHub, Supabase y Vercel (`LEEME-PRIMERO.md`, paso 1).

@@ -26,9 +26,15 @@ begin
     perform public.cargar_catalogos_por_defecto(v_condominio);
   end if;
 
+  -- Septiembre es el primer mes: su saldo inicial se captura a mano.
   insert into public.periodos (condominio_id, anio, mes, saldo_inicial)
-  values (v_condominio, 2026, 9, 650000.00),
-         (v_condominio, 2026, 10, 0)
+  values (v_condominio, 2026, 9, 650000.00)
+  on conflict (condominio_id, anio, mes) do nothing;
+
+  -- Octubre: el saldo inicial lo pone la base (saldo final de septiembre).
+  -- Va en un insert aparte para que el trigger ya vea septiembre.
+  insert into public.periodos (condominio_id, anio, mes)
+  values (v_condominio, 2026, 10)
   on conflict (condominio_id, anio, mes) do nothing;
 end;
 $$;

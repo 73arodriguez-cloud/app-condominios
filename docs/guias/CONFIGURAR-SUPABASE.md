@@ -24,7 +24,7 @@ Tiempo: unos 10 minutos. Costo: $0 (plan gratuito). Esto lo haces **una sola vez
    - **"Data API"** (o "API"): copia **Project URL** y pégalo después de `NEXT_PUBLIC_SUPABASE_URL=`.
    - **"API Keys"**: copia la llave **anon / publishable** y pégala después de `NEXT_PUBLIC_SUPABASE_ANON_KEY=`.
    - En la misma página, la llave **service_role / secret** (toca "Reveal"): pégala después de `SUPABASE_SERVICE_ROLE_KEY=`.
-   - **"General"**: copia **Project ID** (o "Reference ID") y pégalo después de `SUPABASE_PROJECT_ID=`.
+   - **"General"**: copia **Project ID** (o "Reference ID") y pégalo después de `SUPABASE_PROJECT_ID=` **y también** después de `SUPABASE_PROJECT_ID_DESARROLLO=` (es un candado para que los datos de prueba nunca vayan a una base real).
 5. Agrega una línea al final con una contraseña de prueba que inventes para los usuarios ficticios, por ejemplo:
    `DEMO_PASSWORD=EncinosDemo2026!`
    (No uses ninguna contraseña real tuya.)
@@ -36,8 +36,15 @@ NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
 SUPABASE_SERVICE_ROLE_KEY=eyJ...
 SUPABASE_PROJECT_ID=xxxx
+SUPABASE_PROJECT_ID_DESARROLLO=xxxx
 DEMO_PASSWORD=EncinosDemo2026!
 ```
+
+## Parte 2b. Cerrar el registro libre (seguridad)
+
+1. En Supabase, menú izquierdo: **Authentication** → **Sign In / Providers** (o "Providers").
+2. Apaga el interruptor **"Allow new users to sign up"** y toca **Save**.
+   Así nadie puede crearse una cuenta solo; tú invitas a cada persona desde la app.
 
 ## Parte 3. Conectar la terminal (2 comandos)
 

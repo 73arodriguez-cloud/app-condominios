@@ -213,6 +213,7 @@ as $$
     where yo.user_id = (select auth.uid())
       and yo.activo
       and otro.user_id = p_usuario
+      and otro.activo
   );
 $$;
 
@@ -247,7 +248,10 @@ begin
 
   v_fila := coalesce(v_despues, v_antes);
   v_registro := public.uuid_seguro(coalesce(v_fila ->> 'id', v_fila ->> 'actividad_id'));
-  v_condominio := public.uuid_seguro(v_fila ->> 'condominio_id');
+  v_condominio := public.uuid_seguro(coalesce(
+    v_fila ->> 'condominio_id',
+    case when tg_table_name = 'condominios' then v_fila ->> 'id' end
+  ));
 
   insert into public.auditoria (condominio_id, usuario_id, tabla, registro_id, accion, antes, despues, motivo)
   values (
@@ -285,6 +289,12 @@ create trigger auditoria_sin_vaciar
 
 create trigger membresias_auditoria
   after insert or update or delete on public.membresias
+  for each row execute function public.registrar_auditoria();
+
+-- condominios: el umbral de alerta, el mes de inicio y el logo afectan los
+-- reportes financieros; cualquier cambio queda registrado.
+create trigger condominios_auditoria
+  after insert or update or delete on public.condominios
   for each row execute function public.registrar_auditoria();
 
 -- -----------------------------------------------------------------------------
@@ -421,7 +431,9 @@ create policy auditoria_leer on public.auditoria
 -- Privilegios (defensa adicional a RLS)
 -- -----------------------------------------------------------------------------
 revoke all on public.condominios, public.perfiles, public.membresias, public.auditoria from anon;
-revoke truncate on public.condominios, public.perfiles, public.membresias, public.auditoria from authenticated;
+-- TRUNCATE no pasa por RLS ni por triggers de fila: nadie lo tiene (tampoco service_role).
+revoke truncate on public.condominios, public.perfiles, public.membresias, public.auditoria
+  from public, anon, authenticated, service_role;
 
 revoke insert, update, delete on public.condominios from authenticated;
 grant update (nombre, logo_path, color, umbral_alerta, anio_inicio, mes_inicio)

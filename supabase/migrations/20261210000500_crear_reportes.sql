@@ -62,7 +62,9 @@ declare
   v_version    int;
 begin
   select p.condominio_id into v_condominio from public.periodos p where p.id = p_periodo;
-  if v_condominio is null then
+  -- A quien no es miembro se le responde igual que si el mes no existiera.
+  if v_condominio is null
+     or not (public.es_servidor() or public.mi_rol(v_condominio) is not null) then
     raise exception 'No se encontró el mes.' using errcode = 'P0002';
   end if;
   if not (public.es_servidor()
@@ -86,6 +88,7 @@ create policy reportes_crear on public.reportes
 
 revoke all on public.reportes from anon;
 revoke update, delete, truncate on public.reportes from authenticated;
+revoke truncate on public.reportes from public, service_role;
 
 revoke execute on function public.puede_ver_reportes(uuid, uuid)                          from public, anon;
 revoke execute on function public.siguiente_version_reporte(uuid, public.tipo_reporte)    from public, anon;
