@@ -1,0 +1,29 @@
+# Bitácora del proyecto
+
+Registro de cada sesión de trabajo, la más reciente arriba. La actualiza el director con la skill `cerrar-sesion`; para retomar, escribe `/estado-del-proyecto`.
+
+## Entradas
+
+### 2026-12-09 — Construcción Etapas 0 y 1 (EN CURSO)
+- **Etapa:** 0 (cimientos) y 1 (lo esencial)
+- **Hecho hasta ahora:** Node 26 y Git instalados (winget, con permiso de Alejandro). Proyecto Next.js 16.5 creado en la raíz con todas las librerías del stack, shadcn/ui, Supabase CLI, Vitest, Playwright + chromium, git init. Descubierto: los agentes en segundo plano no tienen terminal → el director ejecuta comandos.
+- **En curso:** ingeniero (PWA/config), finanzas (lib/calculos), arquitecto (migraciones + RLS + script de datos demo).
+- **Decisiones de Alejandro:** avanzar sin esperar Supabase; él creará el proyecto de desarrollo y pegará las llaves en `.env.local`.
+- **Siguiente paso si se corta la sesión:** revisar qué existe en `lib/calculos/`, `supabase/migrations/`, `app/`; correr `npm run build` y `npm test`; continuar con pantallas (desarrollador-movil-pwa).
+
+### 2026-12-09 — Capacitación del equipo
+- **Etapa:** preparación (antes de la Etapa 0)
+- **Qué se hizo:** se crearon 7 especialistas (`.claude/agents/`), 11 skills (`.claude/skills/`), el manual de operación, los procedimientos de colaboración, los controles de calidad y esta bitácora. Permisos del proyecto que impiden leer las llaves secretas y forzar cambios en GitHub.
+- **Especialistas que participaron:** director.
+- **Control de calidad:** no aplica (sin código todavía).
+- **Verificación:** los 7 agentes responden y conocen su rol y `docs/equipo/COLABORACION.md`; las skills sin `paths` (`despliegue-ambientes`, `hablar-con-alejandro`) llegan precargadas; las otras 5 se corrigieron y falta confirmarlas en una sesión nueva (ver `docs/PENDIENTES.md`). `/estado-del-proyecto` funciona. Las reglas de `.claude/settings.json` quedaron activas.
+- **Probado por Alejandro:** pendiente.
+- **Siguiente paso:** instalar Node.js y Git, y luego `/nueva-tarea Etapa 0 de docs/PLAN-DE-ETAPAS.md`.
+
+### 2026-12-09 — Creación del equipo
+- **Etapa:** preparación
+- **Qué se hizo:** se definieron los 7 especialistas y su colaboración; se mejoró `CLAUDE.md`.
+- **Especialistas que participaron:** director.
+- **Control de calidad:** no aplica.
+- **Probado por Alejandro:** no.
+- **Siguiente paso:** capacitar al equipo.
