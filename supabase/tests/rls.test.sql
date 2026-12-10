@@ -1,0 +1,254 @@
+-- =============================================================================
+-- Pruebas de seguridad (RLS) · ejecutar con:  npx supabase test db
+-- Todo ocurre dentro de una transacción que se deshace al final (rollback):
+-- no deja datos en la base.
+--
+-- Casos (skill supabase-rls):
+--   1. Un usuario del condominio A no ve ni modifica nada del condominio B (tablas y Storage).
+--   2. El rol actividades obtiene 0 filas de movimientos y no ve montos de actividades.
+--   3. El comité no ve movimientos de periodos abiertos.
+--   4. Nadie inserta en un periodo cerrado.
+--   5. Nadie borra ni edita la auditoría.
+-- =============================================================================
+begin;
+create extension if not exists pgtap with schema extensions;
+
+select plan(48);
+
+-- -----------------------------------------------------------------------------
+-- Preparación (como postgres, sin sesión de usuario = "servidor")
+-- -----------------------------------------------------------------------------
+set local request.jwt.claims = '';
+
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('11111111-1111-4111-8111-111111111111', 'admin.a@prueba.test',       '{"nombre":"Admin A"}'),
+  ('22222222-2222-4222-8222-222222222222', 'capturista.a@prueba.test',  '{"nombre":"Capturista A"}'),
+  ('33333333-3333-4333-8333-333333333333', 'actividades.a@prueba.test', '{"nombre":"Actividades A"}'),
+  ('44444444-4444-4444-8444-444444444444', 'comite.a@prueba.test',      '{"nombre":"Comite A"}'),
+  ('55555555-5555-4555-8555-555555555555', 'admin.b@prueba.test',       '{"nombre":"Admin B"}');
+
+insert into public.condominios (id, nombre) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Condominio A (prueba)'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Condominio B (prueba)');
+
+select public.cargar_catalogos_por_defecto('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+select public.cargar_catalogos_por_defecto('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+
+insert into public.membresias (user_id, condominio_id, rol) values
+  ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'administrador'),
+  ('22222222-2222-4222-8222-222222222222', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'capturista'),
+  ('33333333-3333-4333-8333-333333333333', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'actividades'),
+  ('44444444-4444-4444-8444-444444444444', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'comite'),
+  ('55555555-5555-4555-8555-555555555555', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'administrador');
+
+-- Periodos: A septiembre (se cerrará), A octubre (abierto), B octubre (abierto)
+insert into public.periodos (id, condominio_id, anio, mes, saldo_inicial) values
+  ('a0000000-0000-4000-8000-000000000009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 9, 1000.00),
+  ('a0000000-0000-4000-8000-000000000010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2026, 10, 1500.00),
+  ('b0000000-0000-4000-8000-000000000010', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 2026, 10, 9000.00);
+
+insert into public.movimientos (id, condominio_id, periodo_id, fecha, tipo, descripcion, monto, concepto_ingreso_id, cuenta_egreso_id, creado_por) values
+  ('c0000000-0000-4000-8000-0000000000a9', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000009',
+   '2026-09-10', 'ingreso', 'Cuotas septiembre A', 500.00,
+   (select id from public.conceptos_ingreso where condominio_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and nombre = 'Cuotas de mantenimiento'),
+   null, '22222222-2222-4222-8222-222222222222'),
+  ('c0000000-0000-4000-8000-0000000000a1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000010',
+   '2026-10-23', 'egreso', 'Internet caseta A', 798.00, null,
+   (select id from public.cuentas_egreso where condominio_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and nombre = 'GASTOS DE OFICINA (Telefono, Internet, Papeleria)'),
+   '22222222-2222-4222-8222-222222222222'),
+  ('c0000000-0000-4000-8000-0000000000b1', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'b0000000-0000-4000-8000-000000000010',
+   '2026-10-05', 'egreso', 'Vigilancia B', 38000.00, null,
+   (select id from public.cuentas_egreso where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' and nombre = 'VIGILANCIA'),
+   '55555555-5555-4555-8555-555555555555');
+
+insert into public.comprobantes (condominio_id, movimiento_id, storage_path) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'c0000000-0000-4000-8000-0000000000a1',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/c0000000-0000-4000-8000-0000000000a1/factura.pdf'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'c0000000-0000-4000-8000-0000000000b1',
+   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/c0000000-0000-4000-8000-0000000000b1/factura.pdf');
+
+-- Actividades de A: septiembre "lista" (admin), octubre borrador del rol actividades,
+-- octubre borrador del admin (el rol actividades NO debe verla).
+insert into public.actividades (id, condominio_id, periodo_id, fecha, seccion_id, titulo, estado, creado_por) values
+  ('d0000000-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000009', '2026-09-20',
+   (select id from public.secciones_actividad where condominio_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and nombre = 'Obras y mantenimiento'),
+   'Limpieza septiembre', 'lista', '11111111-1111-4111-8111-111111111111'),
+  ('d0000000-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000010', '2026-10-18',
+   (select id from public.secciones_actividad where condominio_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and nombre = 'Obras y mantenimiento'),
+   'Poda octubre', 'borrador', '33333333-3333-4333-8333-333333333333'),
+  ('d0000000-0000-4000-8000-000000000003', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000010', '2026-10-29',
+   (select id from public.secciones_actividad where condominio_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and nombre = 'Otros'),
+   'Borrador del admin', 'borrador', '11111111-1111-4111-8111-111111111111');
+
+insert into public.actividades_finanzas (actividad_id, condominio_id, monto_informativo, movimiento_id) values
+  ('d0000000-0000-4000-8000-000000000003', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 798.00, 'c0000000-0000-4000-8000-0000000000a1'),
+  ('d0000000-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 150.00, null);
+
+-- Archivos en Storage (objetos de prueba, sin contenido)
+insert into storage.objects (bucket_id, name, owner) values
+  ('comprobantes', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/c0000000-0000-4000-8000-0000000000a1/factura.pdf', '22222222-2222-4222-8222-222222222222'),
+  ('comprobantes', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/c0000000-0000-4000-8000-0000000000b1/factura.pdf', '55555555-5555-4555-8555-555555555555');
+
+-- Cerrar septiembre de A (directo, como servidor)
+update public.periodos set estado = 'cerrado', cerrado_en = now()
+where id = 'a0000000-0000-4000-8000-000000000009';
+
+-- Estructura: la tabla actividades no tiene columnas de dinero
+select hasnt_column('public', 'actividades', 'monto_informativo', 'actividades no tiene monto_informativo (está en actividades_finanzas)');
+select hasnt_column('public', 'actividades', 'movimiento_id',     'actividades no tiene movimiento_id (está en actividades_finanzas)');
+
+-- RLS activado en todas las tablas de public
+select is(
+  (select count(*)::int from pg_tables where schemaname = 'public' and not rowsecurity),
+  0,
+  'Todas las tablas de public tienen RLS activado'
+);
+
+-- =============================================================================
+-- 1. Aislamiento entre condominios (como admin de A)
+-- =============================================================================
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
+
+select is((select count(*)::int from public.condominios where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve el condominio B');
+select is((select count(*)::int from public.membresias where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve membresías de B');
+select is((select count(*)::int from public.cuentas_egreso where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve cuentas de B');
+select is((select count(*)::int from public.conceptos_ingreso where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve conceptos de B');
+select is((select count(*)::int from public.secciones_actividad where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve secciones de B');
+select is((select count(*)::int from public.periodos where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve periodos de B');
+select is((select count(*)::int from public.periodos_estado where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve periodos_estado de B');
+select is((select count(*)::int from public.movimientos where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve movimientos de B');
+select is((select count(*)::int from public.comprobantes where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve comprobantes de B');
+select is((select count(*)::int from public.auditoria where condominio_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 0, 'A no ve auditoría de B');
+select is((select count(*)::int from public.perfiles where id = '55555555-5555-4555-8555-555555555555'), 0, 'A no ve el perfil del admin de B');
+select is((select count(*)::int from storage.objects where name like 'bbbbbbbb-%'), 0, 'A no ve archivos de B en Storage');
+select is((select count(*)::int from storage.objects where name like 'aaaaaaaa-%'), 1, 'A sí ve sus propios archivos');
+
+select throws_ok(
+  $$insert into public.movimientos (condominio_id, periodo_id, fecha, tipo, descripcion, monto)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'b0000000-0000-4000-8000-000000000010', '2026-10-06', 'egreso', 'Intruso', 1.00)$$,
+  '42501', null, 'A no puede insertar movimientos en B'
+);
+select lives_ok(
+  $$update public.movimientos set descripcion = 'Modificado por A' where id = 'c0000000-0000-4000-8000-0000000000b1'$$,
+  'Actualizar un movimiento de B no da error, pero no afecta filas (se comprueba abajo)'
+);
+select lives_ok(
+  $$delete from public.movimientos where id = 'c0000000-0000-4000-8000-0000000000b1'$$,
+  'Borrar un movimiento de B no da error, pero no afecta filas (se comprueba abajo)'
+);
+select throws_ok(
+  $$insert into public.membresias (user_id, condominio_id, rol)
+    values ('11111111-1111-4111-8111-111111111111', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'administrador')$$,
+  '42501', null, 'A no puede darse acceso al condominio B'
+);
+select throws_ok(
+  $$insert into storage.objects (bucket_id, name, owner)
+    values ('comprobantes', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/c0000000-0000-4000-8000-0000000000b1/intruso.pdf', '11111111-1111-4111-8111-111111111111')$$,
+  '42501', null, 'A no puede subir archivos a la carpeta de B'
+);
+select throws_ok(
+  $$select public.agregar_miembro('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'admin.a@prueba.test', 'administrador')$$,
+  '42501', null, 'A no puede usar agregar_miembro en B'
+);
+
+-- =============================================================================
+-- 2. Rol actividades: sin dinero
+-- =============================================================================
+set local request.jwt.claims = '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
+
+select is((select count(*)::int from public.movimientos), 0, 'actividades: 0 filas de movimientos');
+select is((select count(*)::int from public.comprobantes), 0, 'actividades: 0 filas de comprobantes');
+select is((select count(*)::int from public.actividades_finanzas), 0, 'actividades: 0 filas de montos de actividades');
+select is((select count(*)::int from public.periodos), 0, 'actividades: no lee saldos de periodos');
+select is((select count(*)::int from public.periodos_estado), 2, 'actividades: sí ve año/mes/estado en periodos_estado');
+select is((select count(*)::int from storage.objects where bucket_id = 'comprobantes'), 0, 'actividades: no ve archivos de comprobantes');
+select is((select count(*)::int from public.resumen_periodo('a0000000-0000-4000-8000-000000000010')), 0, 'actividades: resumen_periodo no devuelve saldos');
+select is(
+  (select array_agg(id order by id)::text from public.actividades),
+  '{d0000000-0000-4000-8000-000000000001,d0000000-0000-4000-8000-000000000002}',
+  'actividades: ve solo las suyas y las que están en "lista"'
+);
+
+-- =============================================================================
+-- 3. Comité: solo meses cerrados
+-- =============================================================================
+set local request.jwt.claims = '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated"}';
+
+select is((select count(*)::int from public.movimientos where periodo_id = 'a0000000-0000-4000-8000-000000000010'), 0, 'comité: no ve movimientos del mes abierto');
+select is((select count(*)::int from public.movimientos where periodo_id = 'a0000000-0000-4000-8000-000000000009'), 1, 'comité: sí ve movimientos del mes cerrado');
+select is((select count(*)::int from public.comprobantes), 0, 'comité: no ve comprobantes del mes abierto');
+select is(
+  (select array_agg(id)::text from public.actividades),
+  '{d0000000-0000-4000-8000-000000000001}',
+  'comité: solo ve actividades "lista" de meses cerrados'
+);
+
+-- =============================================================================
+-- 4. Nadie inserta en un periodo cerrado
+-- =============================================================================
+set local request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}';
+select throws_ok(
+  $$insert into public.movimientos (condominio_id, periodo_id, fecha, tipo, descripcion, monto)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000009', '2026-09-15', 'egreso', 'Tarde', 10.00)$$,
+  'P0001', null, 'capturista: no inserta en mes cerrado'
+);
+select throws_ok(
+  $$select public.cambiar_estado_periodo('a0000000-0000-4000-8000-000000000009', 'abierto', 'quiero editar')$$,
+  '42501', null, 'capturista: no puede reabrir un mes'
+);
+
+set local request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
+select throws_ok(
+  $$insert into public.movimientos (condominio_id, periodo_id, fecha, tipo, descripcion, monto)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000009', '2026-09-15', 'egreso', 'Tarde', 10.00)$$,
+  'P0001', null, 'administrador: no inserta en mes cerrado'
+);
+select throws_ok(
+  $$update public.movimientos set monto = 1.00 where id = 'c0000000-0000-4000-8000-0000000000a9'$$,
+  'P0001', null, 'administrador: no edita movimientos de mes cerrado'
+);
+select throws_ok(
+  $$select public.cambiar_estado_periodo('a0000000-0000-4000-8000-000000000009', 'abierto', '  ')$$,
+  'P0001', null, 'administrador: reabrir sin motivo no se permite'
+);
+
+set local request.jwt.claims = '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
+select throws_ok(
+  $$insert into public.actividades (condominio_id, periodo_id, fecha, seccion_id, titulo)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000009', '2026-09-25',
+            (select id from public.secciones_actividad where condominio_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' limit 1), 'Tarde')$$,
+  'P0001', null, 'actividades: no crea actividades en mes cerrado'
+);
+
+-- =============================================================================
+-- 5. Auditoría inmutable
+-- =============================================================================
+set local request.jwt.claims = '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}';
+select ok((select count(*) from public.auditoria) > 0, 'administrador: sí lee la auditoría de su condominio');
+select throws_ok($$update public.auditoria set motivo = 'x'$$, '42501', null, 'administrador: no edita la auditoría');
+select throws_ok($$delete from public.auditoria$$, '42501', null, 'administrador: no borra la auditoría');
+
+set local request.jwt.claims = '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}';
+select is((select count(*)::int from public.auditoria), 0, 'capturista: no lee la auditoría');
+
+-- Como postgres / service_role tampoco se puede (trigger)
+reset role;
+set local request.jwt.claims = '';
+select throws_ok($$update public.auditoria set motivo = 'x'$$, '42501', null, 'ni el servidor edita la auditoría');
+select throws_ok($$delete from public.auditoria$$, '42501', null, 'ni el servidor borra la auditoría');
+select throws_ok(
+  $$insert into public.movimientos (condominio_id, periodo_id, fecha, tipo, descripcion, monto)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a0000000-0000-4000-8000-000000000009', '2026-09-15', 'egreso', 'Tarde', 10.00)$$,
+  'P0001', null, 'ni el servidor inserta en mes cerrado'
+);
+
+-- Comprobación de que A no alteró el movimiento de B
+select is(
+  (select descripcion from public.movimientos where id = 'c0000000-0000-4000-8000-0000000000b1'),
+  'Vigilancia B',
+  'El movimiento de B sigue intacto (ni editado ni borrado por A)'
+);
+
+select * from finish();
+rollback;
