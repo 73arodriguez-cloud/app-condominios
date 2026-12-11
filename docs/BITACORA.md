@@ -4,6 +4,14 @@ Registro de cada sesión de trabajo, la más reciente arriba. La actualiza el di
 
 ## Entradas
 
+### 2026-12-10 — Base de datos conectada y app probada con datos ficticios
+- **Hecho:** Alejandro creó `condominios-dev` (ref `mwpelzkyekjroaqzzzpl`, us-east-2) y pegó llaves. `supabase login` + `link` hechos. `db push --remote`: 6 migraciones aplicadas. Tipos regenerados con `gen types`. Datos demo sembrados (4 usuarios `*@demo.condominios.test`, Los Encinos + Las Palmas, sep cerrado / oct abierto).
+- **Verificado:** 107/107 pruebas pgTAP pasan (corridas con `npx supabase db query --remote -f` porque `test db` exige Docker; ver nota abajo). 14/14 Playwright con datos (celular y computadora). Capturas a 390 px de todas las pantallas sin errores. PDF Finanzas y Actividades revisados (saldo oct demo $623,335.04 = pantalla). lint, 75 Vitest y build pasan.
+- **Errores encontrados y corregidos:** (1) la URL pegada traía `/rest/v1/` → `normalizarUrlSupabase` en `lib/supabase/config.ts` y en el script demo; (2) aviso de Next "Date.now() while prerendering" en todas las pantallas → `await io()` en `lib/supabase/server.ts`; (3) PDF Actividades con hojas encogidas → quitar `wrap={false}` de `<Page>` (anotado en skill reportes-pdf).
+- **Cómo correr pgTAP sin Docker:** copiar `supabase/tests/rls.test.sql` cambiando `select * from finish();` por `select num_failed() as fallan, (select string_agg(f,' | ') from finish() f) as resumen;` y ejecutar `npx supabase db query --remote --yes -f <copia>` (todo en transacción con rollback).
+- **Advisors de Supabase:** solo avisos esperados (vista `periodos_estado` definer de solo lectura; funciones definer con chequeo de membresía).
+- **Siguiente:** GitHub privado + Vercel para abrirla en el celular (ingeniero-despliegue + pasos de Alejandro); plantillas de correo (`docs/guias/PLANTILLAS-CORREO-SUPABASE.md`); decisiones pendientes; Etapa 2.
+
 ### 2026-12-09 — Construcción Etapas 0 y 1 (EN CURSO)
 - **Etapa:** 0 (cimientos) y 1 (lo esencial)
 - **Hecho hasta ahora:** Node 26 y Git instalados (winget, con permiso de Alejandro). Proyecto Next.js 16.5 creado en la raíz con todas las librerías del stack, shadcn/ui, Supabase CLI, Vitest, Playwright + chromium, git init. Descubierto: los agentes en segundo plano no tienen terminal → el director ejecuta comandos.

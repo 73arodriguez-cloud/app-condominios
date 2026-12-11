@@ -246,7 +246,7 @@ function PaginaFotos({
   const altoImagen = altoCelda - (hayPies ? ALTO_PIE_FOTO : 0);
 
   return (
-    <Page size={TAMANO} style={s.pagina} wrap={false}>
+    <Page size={TAMANO} style={s.pagina}>
       <Banda datos={datos} titulo={plan.seccion} />
       <View style={s.cuerpo}>
         <Text style={s.titulo}>
@@ -289,7 +289,7 @@ function PaginaLista({
   plan: Extract<PaginaPlan, { tipo: "lista" }>;
 }) {
   return (
-    <Page size={TAMANO} style={s.pagina} wrap={false}>
+    <Page size={TAMANO} style={s.pagina}>
       <Banda datos={datos} titulo={plan.seccion} />
       <View style={s.cuerpo}>
         {plan.actividades.map((a) => (
@@ -323,7 +323,7 @@ export function DocumentoActividades({ datos }: { datos: DatosActividades }) {
       language="es-MX"
     >
       {/* Portada */}
-      <Page size={TAMANO} style={s.portada} wrap={false}>
+      <Page size={TAMANO} style={s.portada}>
         <View style={[s.portadaIzq, { backgroundColor: condominio.color }]}>
           {condominio.logo ? (
             <View style={s.portadaLogoCaja}>
@@ -345,7 +345,7 @@ export function DocumentoActividades({ datos }: { datos: DatosActividades }) {
       </Page>
 
       {paginas.length === 0 ? (
-        <Page size={TAMANO} style={s.pagina} wrap={false}>
+        <Page size={TAMANO} style={s.pagina}>
           <Banda datos={datos} titulo="Actividades del mes" />
           <View style={[s.cuerpo, s.vacioCaja]}>
             <Text style={s.vacioTexto}>
@@ -365,7 +365,7 @@ export function DocumentoActividades({ datos }: { datos: DatosActividades }) {
       )}
 
       {/* Cierre */}
-      <Page size={TAMANO} style={[s.gracias, { backgroundColor: condominio.color }]} wrap={false}>
+      <Page size={TAMANO} style={[s.gracias, { backgroundColor: condominio.color }]}>
         {condominio.logo ? <Imagen src={condominio.logo} style={s.graciasLogo} /> : null}
         <Text style={[s.graciasTexto, { color: condominio.colorTexto }]}>Gracias</Text>
         <Text style={[s.graciasNombre, { color: condominio.colorTexto }]}>{condominio.nombre}</Text>

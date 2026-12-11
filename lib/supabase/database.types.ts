@@ -1,8 +1,3 @@
-// ATENCIÓN: archivo escrito a mano con el mismo formato que
-// `npx supabase gen types typescript --project-id <id> > lib/supabase/database.types.ts`
-// a partir de supabase/migrations/20261210000100..0600. Se debe REGENERAR en cuanto
-// las migraciones estén aplicadas en el proyecto de desarrollo.
-
 export type Json =
   | string
   | number
@@ -15,7 +10,32 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "13.0.5"
+    PostgrestVersion: "17.1"
+  }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
   }
   public: {
     Tables: {
@@ -34,6 +54,7 @@ export type Database = {
           seccion_id: string
           titulo: string
         }
+        ComputedFields: never
         Insert: {
           actualizado_en?: string
           condominio_id: string
@@ -101,6 +122,7 @@ export type Database = {
           monto_informativo: number | null
           movimiento_id: string | null
         }
+        ComputedFields: never
         Insert: {
           actividad_id: string
           actualizado_en?: string
@@ -119,7 +141,7 @@ export type Database = {
           {
             foreignKeyName: "actividades_finanzas_actividad_fk"
             columns: ["actividad_id", "condominio_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "actividades"
             referencedColumns: ["id", "condominio_id"]
           },
@@ -145,6 +167,7 @@ export type Database = {
           tabla: string
           usuario_id: string | null
         }
+        ComputedFields: never
         Insert: {
           accion: string
           antes?: Json | null
@@ -184,6 +207,7 @@ export type Database = {
           tipo: Database["public"]["Enums"]["tipo_comprobante"]
           tipo_contenido: string | null
         }
+        ComputedFields: never
         Insert: {
           condominio_id: string
           creado_en?: string
@@ -227,6 +251,7 @@ export type Database = {
           nombre: string
           orden: number
         }
+        ComputedFields: never
         Insert: {
           activo?: boolean
           condominio_id: string
@@ -264,6 +289,7 @@ export type Database = {
           nombre: string
           umbral_alerta: number
         }
+        ComputedFields: never
         Insert: {
           anio_inicio?: number | null
           color?: string
@@ -296,6 +322,7 @@ export type Database = {
           nombre: string
           orden: number
         }
+        ComputedFields: never
         Insert: {
           activo?: boolean
           condominio_id: string
@@ -339,6 +366,7 @@ export type Database = {
           tipo: Database["public"]["Enums"]["tipo_evidencia"]
           tipo_contenido: string | null
         }
+        ComputedFields: never
         Insert: {
           actividad_id: string
           condominio_id: string
@@ -386,6 +414,7 @@ export type Database = {
           rol: Database["public"]["Enums"]["rol"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           activo?: boolean
           condominio_id: string
@@ -436,6 +465,7 @@ export type Database = {
           tipo: Database["public"]["Enums"]["tipo_movimiento"]
           unidad: string | null
         }
+        ComputedFields: never
         Insert: {
           actualizado_en?: string
           concepto_ingreso_id?: string | null
@@ -528,6 +558,7 @@ export type Database = {
           nombre: string
           telefono: string | null
         }
+        ComputedFields: never
         Insert: {
           correo?: string | null
           creado_en?: string
@@ -558,6 +589,7 @@ export type Database = {
           saldo_banco_cierre: number | null
           saldo_inicial: number
         }
+        ComputedFields: never
         Insert: {
           actualizado_en?: string
           anio: number
@@ -605,6 +637,7 @@ export type Database = {
           tipo: Database["public"]["Enums"]["tipo_reporte"]
           version: number
         }
+        ComputedFields: never
         Insert: {
           condominio_id: string
           generado_en?: string
@@ -640,6 +673,13 @@ export type Database = {
             referencedRelation: "periodos"
             referencedColumns: ["id", "condominio_id"]
           },
+          {
+            foreignKeyName: "reportes_periodo_fk"
+            columns: ["periodo_id", "condominio_id"]
+            isOneToOne: false
+            referencedRelation: "periodos_estado"
+            referencedColumns: ["id", "condominio_id"]
+          },
         ]
       }
       secciones_actividad: {
@@ -651,6 +691,7 @@ export type Database = {
           nombre: string
           orden: number
         }
+        ComputedFields: never
         Insert: {
           activo?: boolean
           condominio_id: string
@@ -687,6 +728,7 @@ export type Database = {
           id: string | null
           mes: number | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "periodos_condominio_id_fkey"
@@ -726,13 +768,23 @@ export type Database = {
           saldo_banco_cierre: number | null
           saldo_inicial: number
         }
+        SetofOptions: {
+          from: "*"
+          to: "periodos"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      cargar_catalogos_por_defecto: {
+        Args: { p_condominio: string }
+        Returns: undefined
       }
       comparte_condominio: { Args: { p_usuario: string }; Returns: boolean }
       crear_condominio: {
         Args: { p_administrador?: string; p_color?: string; p_nombre: string }
         Returns: string
       }
-      es_servidor: { Args: never; Returns: boolean }
+      es_servidor: { Args: Record<PropertyKey, never>; Returns: boolean }
       mi_rol: {
         Args: { p_condominio: string }
         Returns: Database["public"]["Enums"]["rol"]
@@ -742,6 +794,10 @@ export type Database = {
         Returns: string[]
       }
       periodo_abierto: { Args: { p_periodo: string }; Returns: boolean }
+      periodo_de_fila: {
+        Args: { p_fila: Json; p_tabla: string }
+        Returns: string
+      }
       periodo_editable: {
         Args: {
           p_periodo: string
@@ -750,12 +806,21 @@ export type Database = {
         Returns: boolean
       }
       periodo_publicado: { Args: { p_periodo: string }; Returns: boolean }
-      puede_capturar_movimiento: {
-        Args: { p_condominio: string; p_movimiento: string }
-        Returns: boolean
+      periodo_vecino: {
+        Args: {
+          p_anio: number
+          p_condominio: string
+          p_desplazamiento: number
+          p_mes: number
+        }
+        Returns: string
       }
       puede_borrar_actividad: {
         Args: { p_actividad: string }
+        Returns: boolean
+      }
+      puede_capturar_movimiento: {
+        Args: { p_condominio: string; p_movimiento: string }
         Returns: boolean
       }
       puede_editar_actividad: {
@@ -781,17 +846,22 @@ export type Database = {
       resumen_periodo: {
         Args: { p_periodo: string }
         Returns: {
-          diferencia: number | null
+          diferencia: number
           egresos: number
           egresos_sin_comprobante: number
           ingresos: number
           periodo_id: string
-          saldo_banco_cierre: number | null
+          saldo_banco_cierre: number
           saldo_final: number
           saldo_inicial: number
           sin_clasificar: number
         }[]
       }
+      revisar_periodo_modificable: {
+        Args: { p_periodo: string }
+        Returns: undefined
+      }
+      saldo_final_periodo: { Args: { p_periodo: string }; Returns: number }
       siguiente_version_reporte: {
         Args: {
           p_periodo: string
@@ -833,12 +903,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -862,11 +932,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -887,11 +957,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -912,11 +982,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -929,11 +999,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -943,6 +1013,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {
       estado_actividad: ["borrador", "lista"],

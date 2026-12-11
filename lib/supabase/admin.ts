@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import { normalizarUrlSupabase } from "@/lib/supabase/config";
 
 /**
  * Cliente con la llave `service_role`: SALTA todas las reglas RLS.
@@ -14,7 +15,7 @@ import type { Database } from "@/lib/supabase/database.types";
  * - Nunca lo uses para leer datos "porque RLS estorba": eso es un hueco de seguridad.
  */
 export function createAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const url = normalizarUrlSupabase(process.env.NEXT_PUBLIC_SUPABASE_URL);
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !serviceRoleKey) {
     throw new Error(

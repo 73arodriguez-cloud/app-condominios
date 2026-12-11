@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import type { Database } from "@/lib/supabase/database.types";
 import { obtenerConfigSupabase } from "@/lib/supabase/config";
@@ -20,6 +21,9 @@ export async function createClient() {
   }
 
   const cookieStore = await cookies();
+  // La librería de Supabase revisa la hora (vencimiento de la sesión). Con
+  // cacheComponents, Next exige avisar antes que lo que sigue es de cada petición.
+  await io();
 
   return createServerClient<Database>(config.url, config.anonKey, {
     cookies: {

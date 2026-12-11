@@ -22,7 +22,13 @@
 
 import { createClient } from "@supabase/supabase-js";
 
-const URL_SUPABASE = process.env.NEXT_PUBLIC_SUPABASE_URL;
+// El panel a veces muestra la dirección con /rest/v1/ al final: nos quedamos solo con https://<proyecto>.supabase.co
+let URL_SUPABASE = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+try {
+  if (URL_SUPABASE) URL_SUPABASE = new URL(URL_SUPABASE).origin;
+} catch {
+  /* se valida más abajo */
+}
 const LLAVE_SERVICIO = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const PASSWORD_DEMO = process.env.DEMO_PASSWORD;
 

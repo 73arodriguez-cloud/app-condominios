@@ -17,6 +17,7 @@ description: Procedimiento para generar los PDF del reporte mensual (Finanzas ca
 2. Resumen: saldo inicial, ingresos, total, egresos, saldo final (igual que "Detalle de gastos").
 3. Ingresos por concepto.
 4. Tabla de egresos: fecha, concepto, monto, cuenta; encabezado repetido en cada página (`fixed`), filas sin partirse (`wrap={false}`).
+- **Nunca pongas `wrap={false}` en `<Page>`**: en @react-pdf/renderer 4.9 eso hace que la hoja se encoja a la altura de su contenido (la portada sale como una tira). Úsalo solo en `<View>` (filas, tarjetas).
 5. Tendencia de 12 meses: dibujar con primitivas `Svg` de react-pdf (Recharts no funciona dentro de react-pdf).
 6. Pie de página con número de página ("Página 1 de N").
 
